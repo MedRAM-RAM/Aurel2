@@ -112,7 +112,7 @@ class Response(
 }
 
 /**
- * Minimal HTTP/1.1 server for the dashboard: one short-lived thread per connection, one
+ * Minimal HTTP/1.1 server for the Stremio library addon: one short-lived thread per connection, one
  * request per connection. Enough for a handful of users on a LAN, with no dependencies.
  */
 class Http(

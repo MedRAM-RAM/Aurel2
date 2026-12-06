@@ -10,7 +10,7 @@ import android.os.SystemClock
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-/** Health of the phone itself, for the app screen and the dashboard. */
+/** Health of the phone itself, for the app screen. */
 class Device(ctx: Context) {
     val batteryPercent: Int
     val batteryTempC: Float

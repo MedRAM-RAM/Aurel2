@@ -16,7 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.concurrent.Executors
 
-/** The phone's landing screen: server state, how to connect, vitals and services. */
+/** The phone's landing screen: server state, vitals and services. */
 class MainActivity : MobileActivity() {
     private lateinit var cfg: Config
     private val p get() = design.p
@@ -28,11 +28,6 @@ class MainActivity : MobileActivity() {
     private lateinit var phone: TextView
     private lateinit var summary: TextView
     private lateinit var toggle: UiButton
-    private lateinit var connect: LinearLayout
-    private lateinit var connectBg: GradientDrawable
-    private lateinit var connectLabel: TextView
-    private lateinit var url: TextView
-    private lateinit var noAddress: TextView
     private val heroTexts = mutableListOf<TextView>()
     private val heroIcons = mutableListOf<IconView>()
     private var heroOnline: Boolean? = null
@@ -93,12 +88,6 @@ class MainActivity : MobileActivity() {
         logs.item(design.listRow(Icon.Logs, getString(R.string.home_service_logs), getString(R.string.home_service_logs_body)) { showLogs() }.view)
         (logs.layoutParams as LinearLayout.LayoutParams).topMargin = design.dp(Space.SM)
 
-        page.addView(design.header(getString(R.string.home_quick_actions)))
-        design.grid(page, listOf(
-            design.actionTile(Icon.Search, getString(R.string.home_discover), getString(R.string.home_discover_body), tone = Tone.Primary) { DashboardActivity.open(this, "discover") },
-            design.actionTile(Icon.Video, getString(R.string.home_library), getString(R.string.home_library_body)) { DashboardActivity.open(this, "library") },
-            design.actionTile(Icon.Folder, getString(R.string.home_files), getString(R.string.home_files_body)) { DashboardActivity.open(this, "files") },
-        ))
         if (savedInstanceState == null) design.enter(page)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -134,55 +123,8 @@ class MainActivity : MobileActivity() {
         control.addView(toggle, design.lp(-2, -2))
         state.addView(control, design.lp(top = Space.XS))
 
-        // The address opens the dashboard; the related actions stay together below it.
-        connectBg = design.shape(p.alpha(p.onSurface, 0.05f), Shape.MD)
-        connect = design.column().apply { background = connectBg }
-        val line = design.row().apply {
-            minimumHeight = design.dp(48)
-            setPadding(design.dp(Space.SM), design.dp(Space.XS), design.dp(Space.SM), design.dp(Space.XS))
-            background = design.ripple(null, design.shape(Color.WHITE, Shape.MD))
-            isClickable = true; isFocusable = true
-            design.role(this, "android.widget.Button")
-            setOnClickListener { DashboardActivity.open(this@MainActivity, "overview") }
-        }
-        val words = design.column()
-        connectLabel = design.text(getString(R.string.home_open_dashboard), TypeStyle.BodySmall, p.onSurfaceVariant)
-        url = design.text("", TypeStyle.TitleSmall)
-        words.addView(connectLabel); words.addView(url)
-        line.addView(words, design.lp(0, -2, 1f))
-        val openIcon = design.icon(Icon.OpenExternal, p.onSurfaceVariant, 18)
-        heroIcons += openIcon
-        line.addView(openIcon, design.lp(design.dp(18), design.dp(18), start = Space.SM))
-        connect.addView(line)
-        val actions = design.row()
-        actions.addView(design.button(getString(R.string.common_copy), ButtonKind.Text, compact = true) {
-            dashboardUrl()?.let { design.copy(getString(R.string.home_dashboard_address), it) }
-        }, design.lp(0, -2, 1f))
-        actions.addView(design.button(getString(R.string.home_share), ButtonKind.Text, compact = true) { share() }, design.lp(0, -2, 1f))
-        actions.addView(design.button(getString(R.string.common_password), ButtonKind.Text, compact = true) { showCredentials() }, design.lp(0, -2, 1f))
-        connect.addView(actions)
-        noAddress = design.text(getString(R.string.home_connect_wifi), TypeStyle.BodyMedium, p.onSurfaceVariant)
-        heroTexts += url
-        val connection = design.column().apply { addView(connect); addView(noAddress) }
-        if (resources.configuration.screenWidthDp >= (if (design.largeFont) 720 else 600)) {
-            val panes = design.row().apply { gravity = android.view.Gravity.TOP }
-            panes.addView(state, design.lp(0, -2, 1f, end = Space.MD))
-            panes.addView(connection, design.lp(0, -2, 1f))
-            hero.addView(panes)
-        } else {
-            hero.addView(state)
-            hero.addView(connection, design.lp(top = Space.SM))
-        }
+        hero.addView(state)
         return hero
-    }
-
-    private fun dashboardUrl(): String? = Device.localIps().firstOrNull()?.let { "http://$it:${cfg.dashboardPort}" }
-
-    private fun share() {
-        val address = dashboardUrl() ?: return design.snackbar(getString(R.string.home_connect_wifi_share))
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, getString(R.string.home_share_text, address))
-        }, getString(R.string.home_share_title)))
     }
 
     private fun onToggle() {
@@ -196,18 +138,6 @@ class MainActivity : MobileActivity() {
             design.haptic(toggle, Haptic.Confirm)
             ServerService.start(this); ui.postDelayed(::refresh, 300)
         }
-    }
-
-    private fun showCredentials() {
-        val s = design.sheet(getString(R.string.home_dashboard_login), getString(R.string.home_dashboard_login_body))
-        val field = design.field(s.body, getString(R.string.common_password), cfg.dashboardPassword, secret = true)
-        field.edit.isFocusable = false; field.edit.isLongClickable = false
-        val row = FlowLayout(this, design.dp(Space.SM), 0)
-        row.addView(design.button(getString(R.string.home_copy_password), ButtonKind.Tonal, Icon.Copy) { design.copy(getString(R.string.common_password), cfg.dashboardPassword, sensitive = true, host = s.frame) })
-        row.addView(design.button(getString(R.string.common_change), ButtonKind.Text) { s.close(); startActivity(Intent(this, SettingsActivity::class.java)) }, design.lp(-2, -2))
-        s.body.addView(row, design.lp(top = Space.LG))
-        s.done()
-        s.show()
     }
 
     private fun showLogs() {
@@ -287,10 +217,6 @@ class MainActivity : MobileActivity() {
         toggle.setTextIfChanged(if (ServerService.active) getString(R.string.home_stop_server) else getString(R.string.home_start_server))
         paintHero(ServerService.active)
 
-        val address = dashboardUrl()
-        connect.setVisibleIfChanged(address != null)
-        noAddress.setVisibleIfChanged(address == null)
-        if (address != null) url.setTextIfChanged(address)
 
         // Services: rebuild the rows only when the set of services changes.
         val names = daemons.map { it.spec.name }
@@ -325,7 +251,7 @@ class MainActivity : MobileActivity() {
         fun apply(b: Int, i: Int, s: Int) {
             heroBg.setColor(b)
             heroTexts.forEach { it.setTextColor(i) }
-            summary.setTextColor(s); phone.setTextColor(s); connectLabel.setTextColor(s); noAddress.setTextColor(s)
+            summary.setTextColor(s); phone.setTextColor(s)
             heroIcons.forEach { it.color = s }
         }
         if (first) apply(bg, ink, soft)
@@ -334,7 +260,6 @@ class MainActivity : MobileActivity() {
             design.animateColor(oldBg, bg) { heroBg.setColor(it) }
             apply(bg, ink, soft)
         }
-        connectBg.setColor(p.alpha(ink, 0.06f))
         if (on) toggle.paint(p.onPrimaryContainer, p.primaryContainer) else toggle.paint(ButtonKind.Filled)
         toggle.icon = if (on) Icon.Stop else Icon.Power
     }

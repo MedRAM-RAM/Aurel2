@@ -215,7 +215,7 @@ object StremioCore {
         }
     }.orEmpty()
 
-    /** A stream as [Stream.json] gave it to the dashboard and the dashboard sends it back to download. */
+    /** A stream as [Stream.json] gave it to a screen, sent back to download. */
     fun streamFromJson(o: JSONObject): Stream? {
         val hash = o.optString("infoHash").takeIf { HASH.matches(it) }?.lowercase(Locale.ROOT)
         val url = o.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") }

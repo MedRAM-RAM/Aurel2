@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.1.0
+
+Native Discover and Library; web dashboard removed.
+
 ## 1.0.1
 
 Media tab; keep-screen-on, standby and leftover module shortcuts removed.

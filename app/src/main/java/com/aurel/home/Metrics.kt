@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Live load figures for the dashboard, computed as rates between two calls (it polls every
+ * Live load figures for the Overview, computed as rates between two calls (it polls every
  * few seconds).
  *
  * Android hides system-wide CPU figures (/proc/stat, /proc/loadavg) from apps, so CPU load is

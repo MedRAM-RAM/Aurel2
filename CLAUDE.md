@@ -3,7 +3,7 @@
 Read AGENTS.md first.
 
 ## Releases
-- `.github/workflows/build.yml` runs the tests, builds the signed arm64 APK and publishes a pre-release
+- `.github/workflows/build.yml` runs the unit tests and lint, builds the signed arm64 APK and publishes a pre-release
   `v<versionName>` (asset `aurel-<version>-arm64-v8a.apk` + `.sha256`) on pushes to `main`, `ccr-*`,
   `claude/**` and `feature/**`. The in-app updater only looks at `v*` tags and that asset name.
 - Always bump `versionCode` and `versionName` in `app/build.gradle.kts` before a build, and replace
@@ -16,5 +16,5 @@ Read AGENTS.md first.
 
 ## Working here
 - Kotlin only. Compile and test: `./gradlew :app:testDebugUnitTest` (set `sdk.dir` in `local.properties`).
-- Dashboard: test against `tests/dashboard-mock` (`media.cjs` mocks Discover and Library).
+- UI: native screens only (Discover, Title, Library, Apps, Settings, Overview). No web dashboard.
 - Credit stays: based on Homedroid by Sudipta Goswami, GPL-3.0.

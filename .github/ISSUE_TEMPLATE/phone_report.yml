@@ -22,7 +22,7 @@ body:
     attributes:
       label: What did you try?
       options:
-        - label: Dashboard, SSH and web hosting
+        - label: Media server and downloads
         - label: Jellyfin (did hardware transcoding work?)
         - label: Immich
         - label: qBittorrent

@@ -37,5 +37,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Dashboard → Overview → the service's log, or `files/logs/` over SFTP. Remove anything private.
+      description: Overview → Service logs, or `files/logs/` over SFTP. Remove anything private.
       render: text
