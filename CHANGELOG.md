@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.0.1
+
+Media tab; keep-screen-on, standby and leftover module shortcuts removed.
+
 ## 1.0.0
 
 First Kotlin release, based on Homedroid 0.9.8.2 beta (GPL-3.0, Sudipta Goswami). See

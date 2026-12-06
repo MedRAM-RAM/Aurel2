@@ -85,11 +85,6 @@ class AppsActivity : MobileActivity() {
         updateAllBanner.view.visibility = View.GONE
         page.addView(updateAllBanner.view)
 
-        val modules = design.group(page)
-        modules.item(design.listRow(Icon.Tune, "Modules & connections", "SSH, web hosting, tunnels, camera and AI") {
-            DashboardActivity.open(this, "modules")
-        }.view)
-
         page.addView(design.header("Library"))
         val seg = design.segmented(listOf("All", "Installed", "Available"), 0) { filter = it; refresh() }
         page.addView(seg.view, design.lp(bottom = Space.MD))

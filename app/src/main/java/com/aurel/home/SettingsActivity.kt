@@ -17,9 +17,6 @@ class SettingsActivity : MobileActivity() {
     private val p get() = design.p
     private val ui = Handler(Looper.getMainLooper())
 
-    private lateinit var keepOn: MobileUi.SwitchRow
-    private lateinit var burnIn: MobileUi.SwitchRow
-    private lateinit var standbyAfter: MobileUi.ListRow
     private lateinit var autostart: MobileUi.SwitchRow
     private lateinit var dns: MobileUi.ListRow
     private lateinit var lock: MobileUi.SwitchRow
@@ -71,16 +68,6 @@ class SettingsActivity : MobileActivity() {
         if (Palette.dynamicAvailable()) look.item(design.switchRow(Icon.Swatch, getString(R.string.settings_wallpaper), getString(R.string.settings_wallpaper_body), cfg.dynamicColor) {
             cfg.dynamicColor = it; ui.postDelayed({ recreate() }, 250)
         }.view)
-        keepOn = design.switchRow(Icon.Phone, getString(R.string.settings_keep_on), getString(R.string.settings_keep_on_body),
-            cfg.keepScreenOn) { cfg.keepScreenOn = it }
-        look.item(keepOn.view)
-        burnIn = design.switchRow(Icon.Shield, getString(R.string.settings_burn_in), "", cfg.burnInProtection) { cfg.burnInProtection = it; bind() }
-        look.item(burnIn.view)
-        standbyAfter = design.listRow(Icon.Clock, getString(R.string.settings_standby), getString(R.string.settings_standby_body)) {
-            design.choose(getString(R.string.settings_standby), BurnIn.MINUTES.map { getString(R.string.settings_minutes_short, it) to null },
-                BurnIn.MINUTES.indexOf(cfg.standbyMinutes)) { i -> cfg.standbyMinutes = BurnIn.MINUTES[i]; bind() }
-        }
-        look.item(standbyAfter.view)
 
         // Server
         val server = design.group(page, getString(R.string.settings_server))
@@ -91,9 +78,6 @@ class SettingsActivity : MobileActivity() {
         val services = design.group(page, getString(R.string.settings_services), getString(R.string.settings_services_body))
         dns = design.listRow(Icon.Server, getString(R.string.settings_dns), getString(R.string.settings_dns_body)) { editDns() }
         services.item(dns.view)
-        services.item(design.listRow(Icon.Tune, getString(R.string.settings_all_modules), getString(R.string.settings_all_modules_body), Trailing.External) {
-            DashboardActivity.open(this, "modules")
-        }.view)
 
         // App lock
         val security = design.group(page, getString(R.string.settings_app_lock), getString(R.string.settings_app_lock_body))
@@ -158,12 +142,6 @@ class SettingsActivity : MobileActivity() {
 
     /** Shows the current values; settings can also change from the web dashboard. */
     private fun bind() {
-        keepOn.set(cfg.keepScreenOn, animate = false)
-        burnIn.set(cfg.burnInProtection, animate = false)
-        burnIn.row.setSupporting(if (cfg.burnInProtection) getString(R.string.settings_burn_in_on_body)
-            else getString(R.string.settings_burn_in_off_body))
-        standbyAfter.setVisible(cfg.burnInProtection)
-        standbyAfter.setValue(getString(R.string.settings_minutes_short, cfg.standbyMinutes))
         autostart.set(cfg.autostart, animate = false)
         dns.setValue(cfg.appsDns.ifEmpty { getString(R.string.settings_automatic) })
 

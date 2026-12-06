@@ -49,6 +49,12 @@
             android:label="@string/label_apps"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".MediaActivity"
+            android:exported="false"
+            android:label="@string/nav_media"
+            android:parentActivityName=".MainActivity" />
+
         <activity android:name=".SettingsActivity" android:exported="false"
             android:label="@string/label_settings" android:parentActivityName=".MainActivity" />
         <activity android:name=".DashboardActivity" android:exported="false"
