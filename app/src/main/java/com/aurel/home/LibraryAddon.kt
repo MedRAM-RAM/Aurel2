@@ -123,7 +123,7 @@ object LibraryIndex {
         return "aurel:$kind:$h"
     }
 
-    private fun poster(i: Item) = i.imdb?.let { "https://images.metahub.space/poster/medium/$it/img" }
+    fun poster(i: Item) = i.imdb?.let { "https://images.metahub.space/poster/medium/$it/img" }
 
     fun manifest(): JSONObject = JSONObject()
         .put("id", "com.aurel.home.library").put("version", "1.0.0").put("name", "Aurel library")

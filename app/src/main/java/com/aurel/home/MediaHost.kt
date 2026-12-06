@@ -42,13 +42,23 @@ class MediaHost(private val ctx: Context) {
         @Volatile var instance: MediaHost? = null
             private set
 
+        @Volatile private var offline: MediaEngine? = null
+
+        /** The running server's engine, or one that works without it: browsing, addons and the library need no server. */
+        fun engine(ctx: Context): MediaEngine = instance?.engine ?: offline ?: synchronized(this) {
+            offline ?: Paths(ctx).let { paths -> MediaEngine(ctx.applicationContext, paths, Apps(ctx, paths), Alpine(ctx, paths)).also { offline = it } }
+        }
+
+        /** The media folder (Movies, Shows). */
+        fun root(ctx: Context): java.io.File = engine(ctx).mediaRoot()
+
         /**
          * One call of the engine's API from a screen: [method] and [path] like "GET" "discover/search",
          * a query and an optional JSON body. Returns the answer; throws [MediaEngine.ApiError] with the
          * message to show. Blocking: run it off the UI thread.
          */
         fun call(ctx: Context, method: String, path: String, query: Map<String, String> = emptyMap(), body: JSONObject? = null): JSONObject {
-            val engine = instance?.engine ?: throw MediaEngine.ApiError(503, ctx.getString(R.string.media_server_off))
+            val engine = engine(ctx)
             val bytes = (body ?: JSONObject()).toString().toByteArray()
             val r = Request(method, "/api/$path", query, emptyMap(), ByteArrayInputStream(bytes), bytes.size.toLong(), "127.0.0.1")
             val out = engine.handle(r, path.split('/').filter { it.isNotEmpty() })

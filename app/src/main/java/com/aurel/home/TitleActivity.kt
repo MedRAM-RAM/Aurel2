@@ -33,6 +33,9 @@ class TitleActivity : MobileActivity() {
 
     private fun draw(meta: JSONObject) {
         val series = type == "series"
+        meta.optString("background").takeIf { it.startsWith("http") }?.let { bg ->
+            content.addView(design.poster(bg, 1, 1).apply { layoutParams = LinearLayout.LayoutParams(-1, design.dp(180)) }, design.lp(h = design.dp(180), bottom = Space.MD))
+        }
         val head = design.row().apply { gravity = android.view.Gravity.TOP }
         head.addView(design.poster(meta.optString("poster").ifEmpty { poster }.ifEmpty { null }, 110, 165), design.lp(design.dp(110), design.dp(165), end = Space.LG))
         val words = design.column()
@@ -41,6 +44,12 @@ class TitleActivity : MobileActivity() {
             meta.optInt("year", 0).takeIf { it > 0 }?.toString(), meta.optString("runtime").takeIf { it.isNotEmpty() && it != "null" }) + genres
         words.addView(design.text(meta.optString("name", name), TypeStyle.TitleLarge))
         words.addView(design.text(line.joinToString(" · "), TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(top = Space.XS))
+        meta.optString("rating").takeIf { it.isNotEmpty() && it != "null" }?.let {
+            words.addView(design.text("★ $it", TypeStyle.TitleSmall, p.primary), design.lp(top = Space.XS))
+        }
+        meta.optString("released").takeIf { it.isNotEmpty() && it != "null" }?.let {
+            words.addView(design.text(getString(R.string.title_released, it), TypeStyle.BodySmall, p.onSurfaceVariant), design.lp(top = Space.XS))
+        }
         val lib = meta.optJSONObject("library")
         if (lib?.optBoolean("present") == true) words.addView(design.pill(getString(R.string.title_in_library), Tone.Success).view, design.lp(-2, -2, top = Space.SM))
         head.addView(words, design.lp(0, -2, 1f))
@@ -48,9 +57,19 @@ class TitleActivity : MobileActivity() {
         meta.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let {
             content.addView(design.text(it, TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(top = Space.LG))
         }
+        for ((label, key) in listOf(R.string.title_directors to "directors", R.string.title_cast to "cast")) {
+            val names = meta.optJSONArray(key)?.let { a -> (0 until minOf(a.length(), 8)).map { a.getString(it) } }.orEmpty()
+            if (names.isEmpty()) continue
+            content.addView(design.text(getString(label), TypeStyle.TitleSmall), design.lp(top = Space.MD))
+            content.addView(design.text(names.joinToString(", "), TypeStyle.BodyMedium, p.onSurfaceVariant))
+        }
+        meta.optString("country").takeIf { it.isNotEmpty() && it != "null" }?.let {
+            content.addView(design.text(getString(R.string.title_country), TypeStyle.TitleSmall), design.lp(top = Space.MD))
+            content.addView(design.text(it, TypeStyle.BodyMedium, p.onSurfaceVariant))
+        }
         year = meta.optInt("year", year); name = meta.optString("name", name); poster = meta.optString("poster").ifEmpty { poster }
         if (!series) {
-            content.addView(design.button(getString(R.string.title_download_best), ButtonKind.Filled, Icon.Download, large = true) { best(null, null, false) }, design.lp(top = Space.LG))
+            content.addView(design.button(getString(R.string.title_download_best), ButtonKind.Filled, Icon.Plus, large = true) { best(null, null, false) }, design.lp(top = Space.LG))
             content.addView(design.button(getString(R.string.title_choose_stream), ButtonKind.Tonal, Icon.Tune) { pick(null, null, false) }, design.lp(top = Space.SM))
             return
         }

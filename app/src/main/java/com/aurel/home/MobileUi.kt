@@ -333,7 +333,7 @@ class MobileUi(val activity: Activity) {
         }
 
         if (selected != null) {
-            val tabs = listOf(Triple(activity.getString(R.string.nav_overview), Icon.Home, MainActivity::class.java), Triple(activity.getString(R.string.nav_discover), Icon.Search, DiscoverActivity::class.java), Triple(activity.getString(R.string.nav_library), Icon.Video, LibraryActivity::class.java), Triple(activity.getString(R.string.nav_apps), Icon.Apps, AppsActivity::class.java),
+            val tabs = listOf(Triple(activity.getString(R.string.nav_overview), Icon.Home, MainActivity::class.java), Triple(activity.getString(R.string.nav_discover), Icon.Search, DiscoverActivity::class.java), Triple(activity.getString(R.string.nav_library), Icon.Video, LibraryActivity::class.java),
                 Triple(activity.getString(R.string.nav_settings), Icon.Settings, SettingsActivity::class.java))
             val bar = row().apply { setBackgroundColor(p.surfaceContainer); setPadding(dp(8), dp(4), dp(8), dp(4)) }
             for ((name, icon, target) in tabs) {

@@ -20,6 +20,7 @@ class Stremio(private val paths: Paths) {
         fun json(): JSONObject = JSONObject().put("url", url).put("id", manifest.id).put("name", manifest.name)
             .put("version", manifest.version).put("description", manifest.description).put("logo", manifest.logo ?: JSONObject.NULL)
             .put("types", JSONArray(manifest.types)).put("resources", JSONArray(manifest.summary())).put("enabled", enabled)
+            .put("kinds", JSONArray(manifest.kinds)).put("catalogs", JSONArray(manifest.catalogs.map { it.name }.distinct()))
     }
 
     private val file = File(paths.root, "addons.json")
@@ -92,6 +93,23 @@ class Stremio(private val paths: Paths) {
         val results = gather(jobs, 12)
         // Several addons often return the same titles: keep the first (the user's order).
         return results.flatten().distinctBy { it.type + ":" + it.id }.take(60)
+    }
+
+    data class CatalogRef(val addon: String, val url: String, val catalog: StremioCore.Catalog) {
+        fun json() = JSONObject().put("addon", addon).put("url", url).put("type", catalog.type).put("id", catalog.id).put("name", catalog.name)
+            .put("genres", JSONArray(catalog.genres)).put("genreRequired", catalog.genreRequired)
+    }
+
+    /** The catalogs of the enabled addons that can be browsed without asking for anything. */
+    fun catalogs(): List<CatalogRef> = active().flatMap { a -> a.manifest.catalogs.filter { it.browsable }.map { CatalogRef(a.manifest.name, a.url, it) } }
+
+    /** One page (about 100 titles) of a catalog, from [skip]. */
+    fun browse(addonUrl: String, type: String, id: String, skip: Int, genre: String?): List<StremioCore.MetaPreview> {
+        require(active().any { it.url == addonUrl }) { "That addon is off" }
+        val extra = linkedMapOf<String, String>()
+        if (!genre.isNullOrEmpty()) extra["genre"] = genre
+        if (skip > 0) extra["skip"] = skip.toString()
+        return StremioCore.parseMetas(getJson(StremioCore.resourceUrl(addonUrl, "catalog", type, id, extra))).map { it.copy(type = it.type.ifEmpty { type }) }
     }
 
     fun meta(type: String, id: String): StremioCore.Meta? {

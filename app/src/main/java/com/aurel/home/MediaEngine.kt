@@ -38,7 +38,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
 
     fun stop() {
         ticker?.shutdownNow(); ticker = null
-        work.shutdownNow(); stremio.shutdown()
+        work.shutdownNow()
     }
 
     /** The host folder Alpine sees as /media: the shared "Media" library of Jellyfin and the torrent clients. */
@@ -241,6 +241,12 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                     else -> return Response.error(404, "no such action")
                 }
                 if (!ok) Response.error(404, "No such addon") else Response.json(addonsJson())
+            }
+            get && seg == listOf("discover", "catalogs") -> { stremio.ensureDefaults(); Response.json(JSONObject().put("catalogs", JSONArray(stremio.catalogs().map { it.json() }))) }
+            get && seg == listOf("discover", "browse") -> {
+                val type = r.query["type"].orEmpty().takeIf { it == "movie" || it == "series" } ?: return Response.error(400, "Choose movies or shows")
+                val list = stremio.browse(r.query["url"].orEmpty(), type, r.query["id"].orEmpty(), r.query["skip"]?.toIntOrNull() ?: 0, r.query["genre"])
+                Response.json(JSONObject().put("results", JSONArray(list.map { it.json() })))
             }
             get && seg == listOf("discover", "search") -> {
                 val q = r.query["q"].orEmpty().trim()

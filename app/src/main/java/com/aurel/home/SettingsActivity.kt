@@ -34,6 +34,11 @@ class SettingsActivity : MobileActivity() {
         cfg = Config(this)
         val page = design.page(SettingsActivity::class.java, getString(R.string.nav_settings))
 
+        val media = design.group(page, getString(R.string.settings_media))
+        media.item(design.listRow(Icon.Video, getString(R.string.org_title), getString(R.string.org_body)) { startActivity(Intent(this, OrganizerActivity::class.java)) }.view)
+        media.item(design.listRow(Icon.Plug, getString(R.string.addons_title), getString(R.string.settings_addons_body)) { startActivity(Intent(this, AddonsActivity::class.java)) }.view)
+        media.item(design.listRow(Icon.Apps, getString(R.string.nav_apps), getString(R.string.settings_apps_body)) { startActivity(Intent(this, AppsActivity::class.java)) }.view)
+
         // Language (applies to the app)
         val language = design.group(page, getString(R.string.settings_language))
         language.item(design.listRow(Icon.Globe, getString(R.string.settings_language),
@@ -156,7 +161,6 @@ class SettingsActivity : MobileActivity() {
     /** A language preference as the label shown in Settings. */
     private fun languageName(pref: String): String = when (LocaleCore.normalize(pref)) {
         LocaleCore.ENGLISH -> getString(R.string.settings_language_english)
-        LocaleCore.PORTUGUESE_BRAZIL -> getString(R.string.settings_language_portuguese)
         LocaleCore.ARABIC -> getString(R.string.settings_language_arabic)
         else -> getString(R.string.settings_language_system)
     }
