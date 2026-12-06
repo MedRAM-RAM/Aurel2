@@ -12,6 +12,9 @@ file it in the library under the right name. Everything is controlled from the a
 
 ## What it does
 
+The bar at the bottom has Overview, Discover, Library, Downloads and Settings. Settings holds the
+organizer, the Stremio/Nuvio addons, the apps (modules) and the language (English or Arabic).
+
 - **Discover**: search movies and shows through the Stremio addons you add (Cinemeta and
   OpenSubtitles v3 come pre-installed). Streams from every addon are ranked by resolution, size
   limit and seeders; download the best one with one tap or choose. Shows: one episode or a season pack.
@@ -24,6 +27,7 @@ file it in the library under the right name. Everything is controlled from the a
   quality upgrades (the replaced file is kept for 7 days), samples skipped, extras and subtitles kept
   with their video, discs "CD1/CD2" joined as "- part1/- part2", a preview of every run and undo. Release names
   are read like Sonarr and GuessIt do (anime, daily shows, multi-episode files, languages, editions). Files it cannot name wait for you.
+- **Library**: your movies and shows as posters; tap one for its page.
 - **Subtitles**: fetched in your languages from your subtitle addons after each import.
 - **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
   any device at home, with seeking and its subtitles. Off by default.
