@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Optional fingerprint or face unlock for the app lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Android 9 only: checking for an enrolled fingerprint there goes through FingerprintManager. -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Updating the app from the web dashboard. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Only when the user moves a media library to shared storage, an SD card or a USB drive. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <!-- Cleartext HTTP is allowed: the dashboard and every service (Jellyfin, the torrent clients,
+         the Stremio library addon) answer plain HTTP on the home network and on 127.0.0.1. -->
+    <application
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:requestLegacyExternalStorage="true"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AppsActivity"
+            android:exported="false"
+            android:label="@string/label_apps"
+            android:parentActivityName=".MainActivity" />
+
+        <activity android:name=".SettingsActivity" android:exported="false"
+            android:label="@string/label_settings" android:parentActivityName=".MainActivity" />
+        <activity android:name=".DashboardActivity" android:exported="false"
+            android:label="@string/label_dashboard" android:windowSoftInputMode="adjustResize"
+            android:enableOnBackInvokedCallback="true"
+            android:parentActivityName=".MainActivity" />
+
+        <activity android:name=".LockActivity" android:exported="false"
+            android:label="@string/label_lock" android:launchMode="singleTop"
+            android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"
+            android:enableOnBackInvokedCallback="true" />
+
+        <service
+            android:name=".ServerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs user-installed home media servers (Jellyfin, torrent clients, the Stremio library addon)" />
+        </service>
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".Updater$UpdateReceiver" android:exported="false" />
+    </application>
+</manifest>
