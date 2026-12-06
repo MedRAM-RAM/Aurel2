@@ -9,15 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.graphics.Color
-import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
-import android.view.WindowManager
-import android.widget.FrameLayout
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -58,22 +51,14 @@ class MainActivity : MobileActivity() {
     private lateinit var servicesEmpty: View
     private val serviceRows = linkedMapOf<String, Pair<MobileUi.ListRow, MobileUi.Pill>>()
 
-    // Burn-in protection: a dim, drifting standby view after a while without a touch.
-    private var lastTouch = SystemClock.elapsedRealtime()
-    private var standby: FrameLayout? = null
-    private var standbySince = 0L
-    private var standbyStep = -1L
-    private var lastBattery = ""
-    private var swallowGesture = false
 
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var sampling = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
-            checkStandby()
-            if (standby == null) refresh()
-            sampleVitals() // standby shows the battery too
+            refresh()
+            sampleVitals()
             ui.postDelayed(this, 2000)
         }
     }
@@ -110,8 +95,9 @@ class MainActivity : MobileActivity() {
 
         page.addView(design.header(getString(R.string.home_quick_actions)))
         design.grid(page, listOf(
-            design.actionTile(Icon.Tune, getString(R.string.home_control_panel), getString(R.string.home_control_panel_body)) { DashboardActivity.open(this, "overview") },
-            design.actionTile(Icon.Folder, getString(R.string.home_files), getString(R.string.home_files_body), tone = Tone.Primary) { DashboardActivity.open(this, "files") },
+            design.actionTile(Icon.Search, getString(R.string.home_discover), getString(R.string.home_discover_body), tone = Tone.Primary) { DashboardActivity.open(this, "discover") },
+            design.actionTile(Icon.Video, getString(R.string.home_library), getString(R.string.home_library_body)) { DashboardActivity.open(this, "library") },
+            design.actionTile(Icon.Folder, getString(R.string.home_files), getString(R.string.home_files_body)) { DashboardActivity.open(this, "files") },
         ))
         if (savedInstanceState == null) design.enter(page)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -270,119 +256,14 @@ class MainActivity : MobileActivity() {
     }
 
     override fun onResumeUnlocked() {
-        // Holding the screen on is opt-in (Settings → Display); otherwise it times out as usual.
-        if (cfg.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        lastTouch = SystemClock.elapsedRealtime()
-        exitStandby()
         ui.removeCallbacks(tick); ui.post(tick)
     }
 
     override fun onPause() {
         ui.removeCallbacks(tick)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onPause()
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        lastTouch = SystemClock.elapsedRealtime()
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && standby != null) {
-            // The tap that wakes the view up shouldn't also press whatever is under it.
-            swallowGesture = true
-            exitStandby()
-        }
-        if (swallowGesture) {
-            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) swallowGesture = false
-            return true
-        }
-        return super.dispatchTouchEvent(ev)
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        lastTouch = SystemClock.elapsedRealtime()
-        return super.dispatchKeyEvent(event)
-    }
-
-    private fun checkStandby() {
-        val now = SystemClock.elapsedRealtime()
-        // Touches in a bottom sheet go to its own window; an open sheet counts as in use.
-        if (design.openSheets > 0) lastTouch = now
-        if (standby == null) {
-            if (BurnIn.shouldStandby(cfg.burnInProtection, lastTouch, now, cfg.standbyMinutes)) enterStandby()
-            return
-        }
-        val step = BurnIn.step(standbySince, now)
-        if (step != standbyStep) { standbyStep = step; drawStandby() }
-    }
-
-    /** A black screen with small, dim status text that moves every minute; a tap returns. */
-    private fun enterStandby() {
-        val root = findViewById<FrameLayout>(android.R.id.content) ?: return
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            isClickable = true; isFocusable = true
-            contentDescription = getString(R.string.home_standby_description)
-            setOnClickListener { exitStandby() }
-        }
-        val box = design.column().apply { tag = "box"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
-        box.addView(design.text("", TypeStyle.DisplaySmall, Palette.c("#6E6E6E")).apply { tag = "time"; typeface = Typeface.create(Typeface.SANS_SERIF, 300, false) })
-        box.addView(design.text("", TypeStyle.BodyMedium, Palette.c("#555555")).apply { tag = "status" })
-        overlay.addView(box, FrameLayout.LayoutParams(-2, -2))
-        // What's underneath is invisible, so screen readers and keyboards mustn't reach it either.
-        for (i in 0 until root.childCount) root.getChildAt(i).let {
-            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            (it as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
-        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        overlay.requestFocus()
-        standby = overlay
-        standbySince = SystemClock.elapsedRealtime(); standbyStep = 0
-        window.attributes = window.attributes.apply { screenBrightness = 0.05f }
-        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.let {
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            it.hide(WindowInsets.Type.systemBars())
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN
-        }
-        if (Motion.enabled()) { overlay.alpha = 0f; overlay.animate().alpha(1f).setDuration(Motion.LONG).start() }
-        overlay.post { drawStandby() }
-    }
-
-    private fun drawStandby() {
-        val overlay = standby ?: return
-        val box = overlay.findViewWithTag<View>("box") ?: return
-        overlay.findViewWithTag<TextView>("time")?.setTextIfChanged(android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date()))
-        val sv = ServerService.supervisor
-        val state = when {
-            sv != null -> getString(R.string.home_server_online, sv.daemons.count { it.state == Supervisor.State.RUNNING })
-            ServerService.active -> getString(R.string.home_server_starting)
-            else -> getString(R.string.home_server_off)
-        }
-        overlay.findViewWithTag<TextView>("status")?.setTextIfChanged(listOf(state, lastBattery).filter { it.isNotEmpty() }.joinToString(" · "))
-        if (overlay.width == 0) return
-        box.measure(View.MeasureSpec.makeMeasureSpec(overlay.width, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        val margin = design.dp(24)
-        val (x, y) = BurnIn.position(standbyStep, overlay.width - 2 * margin, overlay.height - 2 * margin, box.measuredWidth, box.measuredHeight)
-        box.translationX = (x + margin).toFloat(); box.translationY = (y + margin).toFloat()
-    }
-
-    private fun exitStandby() {
-        val overlay = standby ?: return
-        standby = null
-        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(WindowInsets.Type.systemBars())
-        else design.applyWindow() // back to the normal (non-immersive) flags
-        val root = overlay.parent as? ViewGroup
-        root?.removeView(overlay)
-        if (root != null) for (i in 0 until root.childCount) root.getChildAt(i).let {
-            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-            (it as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
-        }
-        lastTouch = SystemClock.elapsedRealtime()
-        refresh(); sampleVitals()
-    }
     override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
 
     private fun refresh() {
@@ -475,7 +356,6 @@ class MainActivity : MobileActivity() {
 
     private fun showVitals(dev: Device, m: org.json.JSONObject?) {
         val pct = dev.batteryPercent
-        lastBattery = if (pct < 0) "" else if (dev.charging) getString(R.string.home_battery_level_charging, pct) else getString(R.string.home_battery_level, pct)
         battery.set(if (pct < 0) "—" else "$pct%", if (dev.charging) getString(R.string.home_charging) else getString(R.string.home_on_battery), if (pct < 0) 0f else pct / 100f,
             when { dev.charging -> Tone.Success; pct in 0..15 -> Tone.Error; pct in 16..30 -> Tone.Warning; else -> Tone.Primary },
             spoken = if (pct < 0) getString(R.string.common_unknown) else getString(R.string.home_battery_spoken, pct))
@@ -522,26 +402,12 @@ class MainActivity : MobileActivity() {
         Supervisor.State.BACKOFF -> getString(R.string.state_retrying) to Tone.Error
     }
 
-    private fun iconFor(name: String) = when (name) {
-        "sshd" -> Icon.Terminal
-        "caddy" -> Icon.Globe
-        "cloudflared" -> Icon.Cloud
-        "tailscaled" -> Icon.Nodes
-        "ai-llama" -> Icon.Sparkle
-        else -> Icon.Apps
-    }
+    private fun iconFor(name: String) = Icon.Apps
 
     private val catalog by lazy { runCatching { Apps(this, Paths(this)).catalog }.getOrDefault(emptyList()) }
 
     /** What people call a service: app names from the catalog, not supervisor ids like "qbittorrent". */
     private fun serviceName(name: String): String {
-        when (name) {
-            "sshd" -> return getString(R.string.service_ssh)
-            "caddy" -> return getString(R.string.service_web)
-            "cloudflared" -> return getString(R.string.service_cloudflare)
-            "tailscaled" -> return getString(R.string.service_tailscale)
-            "ai-llama" -> return getString(R.string.service_ai)
-        }
         catalog.firstOrNull { it.id == name }?.let { return it.name }
         // An app with several processes: "<id>-server" is the app itself, the rest are its helpers.
         catalog.firstOrNull { a -> a.services.isNotEmpty() && name.startsWith("${a.id}-") }?.let { a ->

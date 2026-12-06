@@ -26,21 +26,6 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("dynamic_color", true)
         set(v) = prefs.edit().putBoolean("dynamic_color", v).apply()
 
-    /** Overview only: hold the screen on, for a phone used as a status display. Off lets it time out. */
-    var keepScreenOn: Boolean
-        get() = prefs.getBoolean("keep_screen_on", false)
-        set(v) = prefs.edit().putBoolean("keep_screen_on", v).apply()
-
-    /** Switch an untouched Overview to a dim, drifting standby view (see [BurnIn]). */
-    var burnInProtection: Boolean
-        get() = prefs.getBoolean("burn_in", true)
-        set(v) = prefs.edit().putBoolean("burn_in", v).apply()
-
-    /** Minutes without a touch before the standby view. */
-    var standbyMinutes: Int
-        get() = prefs.getInt("standby_minutes", BurnIn.DEFAULT_MINUTES).coerceIn(1, 60)
-        set(v) = prefs.edit().putInt("standby_minutes", v.coerceIn(1, 60)).apply()
-
     /** The Stremio addon that serves the library to Stremio on the home network (see [LibraryAddon]). */
     var libraryAddon: Boolean
         get() = prefs.getBoolean("library_addon", false)
