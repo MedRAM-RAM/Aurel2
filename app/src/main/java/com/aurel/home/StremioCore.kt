@@ -11,7 +11,15 @@ import java.util.Locale
  * [Stremio] does the network calls.
  */
 object StremioCore {
-    data class Catalog(val type: String, val id: String, val name: String, val search: Boolean, val searchRequired: Boolean)
+    data class Catalog(
+        val type: String, val id: String, val name: String, val search: Boolean, val searchRequired: Boolean,
+        /** Genre filter options, and whether one must be given. */
+        val genres: List<String> = emptyList(), val genreRequired: Boolean = false,
+        /** Some other extra (not search, genre or skip) is required: the catalog can't be browsed plainly. */
+        val otherRequired: Boolean = false,
+    ) {
+        val browsable get() = (type == "movie" || type == "series") && !searchRequired && !otherRequired && (!genreRequired || genres.isNotEmpty())
+    }
 
     data class Resource(val name: String, val types: List<String>?, val idPrefixes: List<String>?)
 
@@ -36,6 +44,13 @@ object StremioCore {
 
         val searchCatalogs get() = catalogs.filter { it.search }
 
+        /** What an addon offers, for sorting: sources (streams), subtitles, catalogs and metadata. */
+        val kinds get() = listOfNotNull(
+            "sources".takeIf { resources.any { it.name == "stream" } },
+            "subtitles".takeIf { resources.any { it.name == "subtitles" } },
+            "catalogs".takeIf { catalogs.isNotEmpty() || resources.any { it.name == "meta" || it.name == "catalog" } },
+        )
+
         fun summary() = listOf(
             "catalog" to (catalogs.isNotEmpty()), "meta" to resources.any { it.name == "meta" },
             "stream" to resources.any { it.name == "stream" }, "subtitles" to resources.any { it.name == "subtitles" },
@@ -48,7 +63,7 @@ object StremioCore {
      */
     fun normalizeUrl(input: String): String? {
         var s = input.trim()
-        if (s.startsWith("stremio://", ignoreCase = true)) s = "https://" + s.substring("stremio://".length)
+        for (scheme in listOf("stremio://", "nuvio://")) if (s.startsWith(scheme, ignoreCase = true)) s = "https://" + s.substring(scheme.length)
         if (!Regex("""(?i)^https?://[^\s/?#]+[^\s]*$""").matches(s)) return null
         s = s.substringBefore('#')
         s = s.removeSuffix("/").removeSuffix("/manifest.json").removeSuffix("/")
@@ -73,14 +88,22 @@ object StremioCore {
                 val searchExtra = extra?.let { e -> (0 until e.length()).map(e::getJSONObject).firstOrNull { it.optString("name") == "search" } }
                 val legacy = c.optJSONArray("extraSupported")?.strings().orEmpty()
                 val required = c.optJSONArray("extraRequired")?.strings().orEmpty()
+                val extras = extra?.let { e -> (0 until e.length()).map(e::getJSONObject) }.orEmpty()
+                val genre = extras.firstOrNull { it.optString("name") == "genre" }
+                val genreOptions = genre?.optJSONArray("options")?.strings().orEmpty()
+                val genreRequired = genre?.optBoolean("isRequired") == true || "genre" in required
+                val otherRequired = extras.any { it.optBoolean("isRequired") && it.optString("name") !in setOf("search", "genre", "skip") } ||
+                    required.any { it !in setOf("search", "genre", "skip") }
                 Catalog(
                     c.optString("type"), c.optString("id"), c.optString("name", c.optString("id")),
                     search = searchExtra != null || "search" in legacy,
                     searchRequired = searchExtra?.optBoolean("isRequired") == true || "search" in required,
+                    genres = genreOptions, genreRequired = genreRequired, otherRequired = otherRequired,
                 )
             }
         }.orEmpty()
         val id = o.optString("id")
+        require(!(o.has("scrapers") && !o.has("resources"))) { "This is a Nuvio plugin repository (JavaScript scrapers), which can't run here. Stremio addons, including the ones Nuvio uses, work." }
         require(id.isNotEmpty() && o.has("name")) { "This is not a Stremio addon manifest" }
         return Manifest(
             id, o.optString("name"), o.optString("version"), o.optString("description"),
@@ -107,10 +130,14 @@ object StremioCore {
     data class Meta(
         val id: String, val type: String, val name: String, val year: Int?, val poster: String?, val background: String?,
         val description: String?, val genres: List<String>, val runtime: String?, val videos: List<Video>,
+        val rating: String? = null, val released: String? = null, val cast: List<String> = emptyList(),
+        val directors: List<String> = emptyList(), val country: String? = null,
     ) {
         fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name)
             .put("year", year ?: JSONObject.NULL).put("poster", poster ?: JSONObject.NULL).put("background", background ?: JSONObject.NULL)
             .put("description", description ?: JSONObject.NULL).put("genres", JSONArray(genres)).put("runtime", runtime ?: JSONObject.NULL)
+            .put("rating", rating ?: JSONObject.NULL).put("released", released ?: JSONObject.NULL).put("cast", JSONArray(cast))
+            .put("directors", JSONArray(directors)).put("country", country ?: JSONObject.NULL)
             .put("seasons", JSONArray(videos.map { it.season }.filter { it > 0 }.distinct().sorted().let { s -> if (s.isEmpty()) videos.map { it.season }.distinct() else s }))
             .put("videos", JSONArray(videos.map {
                 JSONObject().put("id", it.id).put("season", it.season).put("episode", it.episode).put("title", it.title).put("released", it.released ?: JSONObject.NULL)
@@ -146,7 +173,10 @@ object StremioCore {
         return Meta(
             m.optString("id"), m.optString("type"), m.optString("name"), year(m), httpsOrNull(m.optString("poster")),
             httpsOrNull(m.optString("background")), m.optString("description").ifEmpty { null },
-            m.optJSONArray("genres")?.strings().orEmpty(), m.optString("runtime").ifEmpty { null }, videos,
+            (m.optJSONArray("genres") ?: m.optJSONArray("genre"))?.strings().orEmpty(), m.optString("runtime").ifEmpty { null }, videos,
+            m.optString("imdbRating").ifEmpty { null }, m.optString("released").ifEmpty { null }?.take(10),
+            (m.optJSONArray("cast") ?: m.optJSONObject("app_extras")?.optJSONArray("cast"))?.strings().orEmpty(),
+            (m.optJSONArray("director") ?: m.optJSONArray("directors"))?.strings().orEmpty(), m.optString("country").ifEmpty { null },
         )
     }
 

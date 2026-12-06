@@ -53,6 +53,10 @@
             android:label="@string/nav_discover" android:parentActivityName=".MainActivity" />
         <activity android:name=".LibraryActivity" android:exported="false"
             android:label="@string/nav_library" android:parentActivityName=".MainActivity" />
+        <activity android:name=".OrganizerActivity" android:exported="false"
+            android:label="@string/org_title" android:parentActivityName=".SettingsActivity" />
+        <activity android:name=".AddonsActivity" android:exported="false"
+            android:label="@string/addons_title" android:parentActivityName=".SettingsActivity" />
         <activity android:name=".TitleActivity" android:exported="false"
             android:label="@string/nav_discover" android:parentActivityName=".DiscoverActivity" />
 

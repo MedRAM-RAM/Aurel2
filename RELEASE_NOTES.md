@@ -1,7 +1,8 @@
-What's new in 1.1.0
+What's new in 1.2.0
 
-- The web dashboard and its port 8800 are gone. Everything is in the app, in the app's own design.
-- Discover tab: search movies and shows through your Stremio addons, open a title, download the best stream or choose one; for shows pick a season, an episode or the whole season. Manage your addons from the top bar.
-- Library tab: downloads with progress, files waiting for you, past organizer runs with undo, the organizer's settings and the Stremio library addon (copy its address, open it in Stremio, make a new one).
-- Settings: app updates are checked and installed from the app. The dashboard password is gone.
-- Overview no longer shows a dashboard address; the Files browser went with the dashboard.
+- Discover now shows the lists of your addons (popular, top, by genre…) before you search, as a poster grid with "Show more". Pick Movies or Shows, a list and a genre, or search.
+- A title opens its own page: backdrop, poster, rating, release date, genres, description, cast and director, whether it is in your library, and "Add to library" (or choose a stream; for shows a season, an episode or the whole season).
+- Library now shows the movies and shows you have, as posters. When it is empty a button takes you to Discover. A line tells you when something is downloading.
+- Settings gained "Library and downloads" (downloads, files waiting for you, runs, organizer, subtitles, Stremio addon), "Addons" and "Apps". The Apps tab is gone from the bar.
+- Addons (Settings): add Stremio and Nuvio addon links; they are sorted into Sources, Subtitles, and Catalogs and metadata, with a details sheet to reorder or remove. Nuvio's JavaScript plugin repositories can't run and are refused with a clear message.
+- Portuguese was removed; the app is English and Arabic.

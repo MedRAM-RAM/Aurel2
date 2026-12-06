@@ -70,3 +70,33 @@ fun sizeText(bytes: Long): String = when {
     bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%d MB", bytes shr 20)
     else -> "$bytes B"
 }
+
+/** One poster in a grid: a title or a library item. */
+class GridItem(val title: String, val sub: String?, val poster: String?, val onClick: () -> Unit)
+
+/** Adds [items] to [parent] as rows of [columns] posters, each with its title under it. */
+fun MobileUi.posterGrid(parent: LinearLayout, items: List<GridItem>, columns: Int = 3) {
+    val total = minOf(activity.resources.displayMetrics.widthPixels, dp(720)) - dp(Space.GUTTER) * 2
+    val gap = dp(Space.SM)
+    val cell = (total - gap * (columns - 1)) / columns
+    items.chunked(columns).forEach { chunk ->
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        for (i in 0 until columns) {
+            val it = chunk.getOrNull(i)
+            val lpCell = LinearLayout.LayoutParams(cell, -2).apply { if (i > 0) marginStart = gap }
+            if (it == null) { row.addView(View(activity), lpCell); continue }
+            val box = column().apply {
+                isClickable = true; isFocusable = true
+                contentDescription = it.title
+                role(this, "android.widget.Button")
+                setOnClickListener { _ -> it.onClick() }
+            }
+            val art = poster(it.poster, 1, 1).apply { layoutParams = LinearLayout.LayoutParams(cell, cell * 3 / 2) }
+            box.addView(art)
+            box.addView(text(it.title, TypeStyle.BodySmall).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, lp(top = Space.XS))
+            it.sub?.let { sub -> box.addView(text(sub, TypeStyle.BodySmall, p.onSurfaceVariant).apply { maxLines = 1; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }) }
+            row.addView(box, lpCell)
+        }
+        parent.addView(row, lp(top = Space.MD))
+    }
+}

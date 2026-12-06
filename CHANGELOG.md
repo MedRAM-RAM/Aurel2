@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.2.0
+
+Discover browsing, title pages, Library as posters, Addons and Apps under Settings; Portuguese removed.
+
 ## 1.1.0
 
 Native Discover and Library; web dashboard removed.
