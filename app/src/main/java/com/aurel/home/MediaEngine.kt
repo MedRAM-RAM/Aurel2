@@ -20,6 +20,8 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     private val cfg = Config(ctx)
     val stremio = Stremio(paths)
     val organizer = Organizer(paths, cfg, stremio, ::mediaRoot)
+    /** The download manager's engine calls (the Downloads screens run them off the UI thread). */
+    val downloads by lazy { DownloadHub(apps, alpine, cfg) { File(host(it)) } }
     private val requestsFile = File(paths.root, "requests.json")
     private val reqLock = Any()
     private var ticker: ScheduledExecutorService? = null

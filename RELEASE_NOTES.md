@@ -1,8 +1,8 @@
-What's new in 1.2.0
+What's new in 1.3.0
 
-- Discover now shows the lists of your addons (popular, top, by genre…) before you search, as a poster grid with "Show more". Pick Movies or Shows, a list and a genre, or search.
-- A title opens its own page: backdrop, poster, rating, release date, genres, description, cast and director, whether it is in your library, and "Add to library" (or choose a stream; for shows a season, an episode or the whole season).
-- Library now shows the movies and shows you have, as posters. When it is empty a button takes you to Discover. A line tells you when something is downloading.
-- Settings gained "Library and downloads" (downloads, files waiting for you, runs, organizer, subtitles, Stremio addon), "Addons" and "Apps". The Apps tab is gone from the bar.
-- Addons (Settings): add Stremio and Nuvio addon links; they are sorted into Sources, Subtitles, and Catalogs and metadata, with a details sheet to reorder or remove. Nuvio's JavaScript plugin repositories can't run and are refused with a clear message.
-- Portuguese was removed; the app is English and Arabic.
+- New Downloads tab: a full download manager for torrents and ordinary files. Add links (http, https, ftp, sftp, magnet, .torrent, .metalink, a bare info hash) or pick a .torrent file; choose the folder, connections per server, a speed limit, a login, referer, cookie or extra headers.
+- Live list with progress, speed, time left and state; filter (all, active, paused, done, failed), search and sort; pause, resume, start now, retry, remove with or without the files, and a queue you can reorder.
+- A page per download: numbers, folder, per-download speed limit, the files of a torrent (download only the ones you pick), trackers and sources.
+- Global speed limits, downloads at the same time, pause all, resume all, clear finished, and "File into the library".
+- aria2 is the engine for direct files and torrents (several connections per file, resumes after a restart); qBittorrent still works. Magnet links and .torrent files opened from the browser or a file manager arrive in the Downloads tab. The Overview shows a line while something downloads.
+- The organizer reads release names much better: tested against about 1,000 real names from the Sonarr and GuessIt test suites (anime fansub names, daily shows, multi-episode files, 103/1013 numbering, languages, editions, CD1/CD2 parts, scene abbreviations in a named folder, shows named only by their season folder). Movies split over discs are filed as "- part1", "- part2".

@@ -53,6 +53,34 @@
             android:label="@string/nav_discover" android:parentActivityName=".MainActivity" />
         <activity android:name=".LibraryActivity" android:exported="false"
             android:label="@string/nav_library" android:parentActivityName=".MainActivity" />
+        <!-- Opens magnet links and .torrent files from the browser or a file manager, then asks where to save them. -->
+        <activity android:name=".DownloadsActivity" android:exported="true" android:launchMode="singleTop"
+            android:label="@string/nav_downloads" android:parentActivityName=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="magnet" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-bittorrent" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="application/x-bittorrent" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".DownloadActivity" android:exported="false"
+            android:label="@string/dl_details" android:parentActivityName=".DownloadsActivity" />
         <activity android:name=".OrganizerActivity" android:exported="false"
             android:label="@string/org_title" android:parentActivityName=".SettingsActivity" />
         <activity android:name=".AddonsActivity" android:exported="false"

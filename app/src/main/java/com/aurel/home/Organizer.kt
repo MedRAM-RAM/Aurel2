@@ -159,7 +159,7 @@ class Organizer(
 
     /** An online match for an untracked file, remembered so each title is looked up once. */
     private fun lookup(c: OrganizerCore.Candidate, cache: JSONObject): Identity? {
-        val parsed = MediaNameCore.parse(c.name, c.parentName)
+        val parsed = MediaNameCore.parse(c.name, c.parentName, c.grandparentName)
         val guess = OrganizerCore.identify(c, parsed) ?: return null
         val key = guess.type + ":" + MediaNameCore.normalize(guess.name) + ":" + (guess.year ?: "")
         val hit = cache.optJSONObject(key)

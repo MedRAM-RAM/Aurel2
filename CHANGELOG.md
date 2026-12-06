@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.3.0
+
+Downloads tab (aria2 and qBittorrent), better release-name parsing.
+
 ## 1.2.0
 
 Discover browsing, title pages, Library as posters, Addons and Apps under Settings; Portuguese removed.

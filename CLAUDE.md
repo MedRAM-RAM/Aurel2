@@ -16,5 +16,5 @@ Read AGENTS.md first.
 
 ## Working here
 - Kotlin only. Compile and test: `./gradlew :app:testDebugUnitTest` (set `sdk.dir` in `local.properties`).
-- UI: native screens only (Discover, Title, Library, Apps, Settings, Overview). No web dashboard.
+- UI: native screens only (Discover, Title, Library, Downloads, Apps, Settings, Overview). No web dashboard.
 - Credit stays: based on Homedroid by Sudipta Goswami, GPL-3.0.

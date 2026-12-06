@@ -264,3 +264,38 @@ class AdaptiveGrid(ctx: Context, private val gap: Int) : ViewGroup(ctx) {
 
     override fun generateDefaultLayoutParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 }
+
+/** A thin rounded progress bar: a track and a fill that follows [setValue]. */
+@android.annotation.SuppressLint("ViewConstructor")
+class LinearMeter(ctx: Context, private var trackColor: Int, private var fillColor: Int) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val box = RectF()
+    private var fraction = 0f
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun setValue(f: Float) {
+        val v = f.coerceIn(0f, 1f)
+        if (kotlin.math.abs(v - fraction) < 0.001f) return
+        fraction = v; invalidate()
+    }
+
+    fun setColors(track: Int, fill: Int) {
+        if (track == trackColor && fill == fillColor) return
+        trackColor = track; fillColor = fill; invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val r = height / 2f
+        box.set(0f, 0f, width.toFloat(), height.toFloat())
+        paint.color = trackColor
+        canvas.drawRoundRect(box, r, r, paint)
+        if (fraction > 0f) {
+            val w = maxOf(height.toFloat(), width * fraction)
+            val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+            if (rtl) box.set(width - w, 0f, width.toFloat(), height.toFloat()) else box.set(0f, 0f, w, height.toFloat())
+            paint.color = fillColor
+            canvas.drawRoundRect(box, r, r, paint)
+        }
+    }
+}
