@@ -1,0 +1,257 @@
+package com.aurel.home
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
+
+/**
+ * The Stremio addon protocol (https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md),
+ * the parts Aurel uses: manifests, catalog search, meta, streams and subtitles. Pure Kotlin, unit tested;
+ * [Stremio] does the network calls.
+ */
+object StremioCore {
+    data class Catalog(val type: String, val id: String, val name: String, val search: Boolean, val searchRequired: Boolean)
+
+    data class Resource(val name: String, val types: List<String>?, val idPrefixes: List<String>?)
+
+    data class Manifest(
+        val id: String,
+        val name: String,
+        val version: String,
+        val description: String,
+        val logo: String?,
+        val types: List<String>,
+        val idPrefixes: List<String>?,
+        val resources: List<Resource>,
+        val catalogs: List<Catalog>,
+    ) {
+        /** Whether this addon answers [resource] requests for [type] and [id]. */
+        fun supports(resource: String, type: String, id: String? = null): Boolean {
+            val r = resources.firstOrNull { it.name == resource } ?: return false
+            if (type !in (r.types ?: types)) return false
+            val prefixes = r.idPrefixes ?: idPrefixes
+            return id == null || prefixes == null || prefixes.any { id.startsWith(it) }
+        }
+
+        val searchCatalogs get() = catalogs.filter { it.search }
+
+        fun summary() = listOf(
+            "catalog" to (catalogs.isNotEmpty()), "meta" to resources.any { it.name == "meta" },
+            "stream" to resources.any { it.name == "stream" }, "subtitles" to resources.any { it.name == "subtitles" },
+        ).filter { it.second }.map { it.first }
+    }
+
+    /**
+     * The base URL of an addon from what a user pastes: a manifest link, a stremio:// link or the
+     * base itself. Null if it isn't an http(s) URL.
+     */
+    fun normalizeUrl(input: String): String? {
+        var s = input.trim()
+        if (s.startsWith("stremio://", ignoreCase = true)) s = "https://" + s.substring("stremio://".length)
+        if (!Regex("""(?i)^https?://[^\s/?#]+[^\s]*$""").matches(s)) return null
+        s = s.substringBefore('#')
+        s = s.removeSuffix("/").removeSuffix("/manifest.json").removeSuffix("/")
+        return s
+    }
+
+    fun parseManifest(o: JSONObject): Manifest {
+        val types = o.optJSONArray("types").strings()
+        val resources = o.optJSONArray("resources")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                when (val r = arr.get(i)) {
+                    is String -> Resource(r, null, null)
+                    is JSONObject -> Resource(r.optString("name"), r.optJSONArray("types")?.strings(), r.optJSONArray("idPrefixes")?.strings())
+                    else -> null
+                }
+            }
+        }.orEmpty()
+        val catalogs = o.optJSONArray("catalogs")?.let { arr ->
+            (0 until arr.length()).map { i ->
+                val c = arr.getJSONObject(i)
+                val extra = c.optJSONArray("extra")
+                val searchExtra = extra?.let { e -> (0 until e.length()).map(e::getJSONObject).firstOrNull { it.optString("name") == "search" } }
+                val legacy = c.optJSONArray("extraSupported")?.strings().orEmpty()
+                val required = c.optJSONArray("extraRequired")?.strings().orEmpty()
+                Catalog(
+                    c.optString("type"), c.optString("id"), c.optString("name", c.optString("id")),
+                    search = searchExtra != null || "search" in legacy,
+                    searchRequired = searchExtra?.optBoolean("isRequired") == true || "search" in required,
+                )
+            }
+        }.orEmpty()
+        val id = o.optString("id")
+        require(id.isNotEmpty() && o.has("name")) { "This is not a Stremio addon manifest" }
+        return Manifest(
+            id, o.optString("name"), o.optString("version"), o.optString("description"),
+            o.optString("logo").takeIf { it.startsWith("https://") || it.startsWith("http://") },
+            types, o.optJSONArray("idPrefixes")?.strings(), resources, catalogs,
+        )
+    }
+
+    /** "…/stream/series/tt0944947%3A1%3A2.json", with extra arguments as in the protocol ("search=the%20wire"). */
+    fun resourceUrl(base: String, resource: String, type: String, id: String, extra: Map<String, String> = emptyMap()): String {
+        val e = if (extra.isEmpty()) "" else "/" + extra.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
+        return "$base/$resource/${enc(type)}/${enc(id)}$e.json"
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    data class MetaPreview(val id: String, val type: String, val name: String, val year: Int?, val poster: String?, val description: String?) {
+        fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name)
+            .put("year", year ?: JSONObject.NULL).put("poster", poster ?: JSONObject.NULL).put("description", description ?: JSONObject.NULL)
+    }
+
+    data class Video(val id: String, val season: Int, val episode: Int, val title: String, val released: String?)
+
+    data class Meta(
+        val id: String, val type: String, val name: String, val year: Int?, val poster: String?, val background: String?,
+        val description: String?, val genres: List<String>, val runtime: String?, val videos: List<Video>,
+    ) {
+        fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name)
+            .put("year", year ?: JSONObject.NULL).put("poster", poster ?: JSONObject.NULL).put("background", background ?: JSONObject.NULL)
+            .put("description", description ?: JSONObject.NULL).put("genres", JSONArray(genres)).put("runtime", runtime ?: JSONObject.NULL)
+            .put("seasons", JSONArray(videos.map { it.season }.filter { it > 0 }.distinct().sorted().let { s -> if (s.isEmpty()) videos.map { it.season }.distinct() else s }))
+            .put("videos", JSONArray(videos.map {
+                JSONObject().put("id", it.id).put("season", it.season).put("episode", it.episode).put("title", it.title).put("released", it.released ?: JSONObject.NULL)
+            }))
+    }
+
+    /** First year in "2008", "2008–2013" or "2019-". */
+    fun year(o: JSONObject): Int? =
+        o.optInt("year", 0).takeIf { it in 1870..2200 }
+            ?: Regex("""(18|19|20|21)\d{2}""").find(o.optString("releaseInfo").ifEmpty { o.optString("year") })?.value?.toInt()
+
+    private fun httpsOrNull(s: String?) = s?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
+    fun parseMetas(o: JSONObject): List<MetaPreview> = o.optJSONArray("metas")?.let { arr ->
+        (0 until arr.length()).mapNotNull { i ->
+            val m = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = m.optString("id").ifEmpty { m.optString("imdb_id") }
+            if (id.isEmpty() || m.optString("name").isEmpty()) return@mapNotNull null
+            MetaPreview(id, m.optString("type"), m.optString("name"), year(m), httpsOrNull(m.optString("poster")), m.optString("description").ifEmpty { null })
+        }
+    }.orEmpty()
+
+    fun parseMeta(o: JSONObject): Meta? {
+        val m = o.optJSONObject("meta") ?: return null
+        val videos = m.optJSONArray("videos")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val v = arr.optJSONObject(i) ?: return@mapNotNull null
+                val season = v.optInt("season", -1); val ep = v.optInt("episode", v.optInt("number", -1))
+                if (season < 0 || ep < 0) return@mapNotNull null
+                Video(v.optString("id"), season, ep, v.optString("name", v.optString("title")).ifEmpty { "Episode $ep" }, v.optString("released").ifEmpty { null })
+            }
+        }.orEmpty().sortedWith(compareBy({ it.season }, { it.episode }))
+        return Meta(
+            m.optString("id"), m.optString("type"), m.optString("name"), year(m), httpsOrNull(m.optString("poster")),
+            httpsOrNull(m.optString("background")), m.optString("description").ifEmpty { null },
+            m.optJSONArray("genres")?.strings().orEmpty(), m.optString("runtime").ifEmpty { null }, videos,
+        )
+    }
+
+    data class Stream(
+        val addon: String,
+        val name: String,
+        val title: String,
+        val infoHash: String?,
+        val fileIdx: Int?,
+        val url: String?,
+        val filename: String?,
+        val trackers: List<String>,
+        val seeders: Int?,
+        val sizeBytes: Long?,
+        val quality: MediaNameCore.Quality,
+    ) {
+        val torrent get() = infoHash != null
+        /** The release name: the filename hint, else the stream title's first line. */
+        val release get() = filename ?: title.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val seasonPack get() = MediaNameCore.parse(release).isSeasonPack ||
+            (title.lineSequence().firstOrNull()?.let { MediaNameCore.parse(it).isSeasonPack } == true)
+
+        fun magnet(): String? = infoHash?.let { h ->
+            "magnet:?xt=urn:btih:$h" + (if (release.isNotEmpty()) "&dn=${enc(release)}" else "") +
+                trackers.joinToString("") { "&tr=${enc(it)}" }
+        }
+
+        fun json(rank: Int): JSONObject = JSONObject().put("addon", addon).put("name", name).put("title", title)
+            .put("infoHash", infoHash ?: JSONObject.NULL).put("fileIdx", fileIdx ?: JSONObject.NULL).put("url", url ?: JSONObject.NULL)
+            .put("filename", filename ?: JSONObject.NULL).put("trackers", JSONArray(trackers)).put("seeders", seeders ?: JSONObject.NULL)
+            .put("size", sizeBytes ?: JSONObject.NULL).put("quality", quality.label).put("resolution", quality.resolution)
+            .put("score", quality.score).put("seasonPack", seasonPack).put("rank", rank).put("release", release)
+    }
+
+    private val SEEDERS = Regex("""(?:👤|seeders?:?|seeds?:?|S:)\s*(\d{1,7})""", RegexOption.IGNORE_CASE)
+    private val SIZE = Regex("""(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|GiB|MiB|TiB)\b""", RegexOption.IGNORE_CASE)
+    private val HASH = Regex("""^[0-9a-fA-F]{40}$""")
+
+    fun size(text: String): Long? = SIZE.findAll(text).lastOrNull()?.let { m ->
+        val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val mul = when (m.groupValues[2].uppercase(Locale.ROOT)) { "TB", "TIB" -> 1L shl 40; "GB", "GIB" -> 1L shl 30; else -> 1L shl 20 }
+        (n * mul).toLong()
+    }
+
+    fun parseStreams(o: JSONObject, addon: String): List<Stream> = o.optJSONArray("streams")?.let { arr ->
+        (0 until arr.length()).mapNotNull { i ->
+            val s = arr.optJSONObject(i) ?: return@mapNotNull null
+            val hash = s.optString("infoHash").takeIf { HASH.matches(it) }?.lowercase(Locale.ROOT)
+            val url = s.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("magnet:") }
+            if (hash == null && url == null) return@mapNotNull null
+            val magnetHash = url?.takeIf { it.startsWith("magnet:") }?.let { Regex("""btih:([0-9a-fA-F]{40})""").find(it)?.groupValues?.get(1)?.lowercase(Locale.ROOT) }
+            val title = s.optString("title").ifEmpty { s.optString("description") }
+            val name = s.optString("name")
+            val hints = s.optJSONObject("behaviorHints")
+            val filename = hints?.optString("filename")?.ifEmpty { null }
+            val trackers = s.optJSONArray("sources")?.strings().orEmpty()
+                .filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
+            val text = "$name\n$title"
+            Stream(
+                addon, name, title, hash ?: magnetHash, s.optInt("fileIdx", -1).takeIf { it >= 0 },
+                url?.takeUnless { it.startsWith("magnet:") }, filename, trackers,
+                SEEDERS.find(title)?.groupValues?.get(1)?.toIntOrNull(),
+                hints?.optLong("videoSize", 0)?.takeIf { it > 0 } ?: size(title),
+                MediaNameCore.quality(listOfNotNull(filename, text).joinToString(" ")),
+            )
+        }
+    }.orEmpty()
+
+    /** A stream as [Stream.json] gave it to the dashboard and the dashboard sends it back to download. */
+    fun streamFromJson(o: JSONObject): Stream? {
+        val hash = o.optString("infoHash").takeIf { HASH.matches(it) }?.lowercase(Locale.ROOT)
+        val url = o.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        if (hash == null && url == null) return null
+        val filename = o.optString("filename").takeIf { it.isNotEmpty() && it != "null" }
+        val title = o.optString("title")
+        return Stream(
+            o.optString("addon", "Addon"), o.optString("name"), title, hash, o.optInt("fileIdx", -1).takeIf { it >= 0 && !o.isNull("fileIdx") }, url,
+            filename, o.optJSONArray("trackers").strings().filter { it.startsWith("udp://") || it.startsWith("http://") || it.startsWith("https://") || it.startsWith("wss://") }.take(30),
+            o.optInt("seeders", -1).takeIf { it >= 0 && !o.isNull("seeders") }, o.optLong("size", 0).takeIf { it > 0 },
+            MediaNameCore.quality(listOfNotNull(filename, o.optString("name"), title).joinToString(" ")),
+        )
+    }
+
+    data class Prefs(val maxResolution: Int = 1080, val maxSizeGb: Double = 0.0, val torrentOnly: Boolean = false)
+
+    /**
+     * Best first: no camera recordings, nothing above the preferred resolution or size limit while
+     * something fits, then by quality, with seeders as the tie-breaker (a dead torrent never finishes).
+     */
+    fun rank(streams: List<Stream>, prefs: Prefs): List<Stream> {
+        val usable = streams.filter { !prefs.torrentOnly || it.torrent }.distinctBy { it.infoHash?.let { h -> "$h:${it.fileIdx}" } ?: it.url }
+        fun fits(s: Stream) = s.quality.source != "CAM" &&
+            (prefs.maxResolution <= 0 || s.quality.resolution <= prefs.maxResolution) &&
+            (prefs.maxSizeGb <= 0 || s.sizeBytes == null || s.sizeBytes <= prefs.maxSizeGb * (1L shl 30))
+        fun seedScore(s: Stream) = when (val n = s.seeders) { null -> 0; 0 -> -400; else -> minOf(60, (Math.log10(n.toDouble() + 1) * 25).toInt()) }
+        return usable.sortedWith(
+            compareByDescending<Stream> { fits(it) }
+                .thenByDescending { if (it.seeders == 0) 0 else 1 }
+                .thenByDescending { it.quality.score + seedScore(it) }
+                .thenByDescending { it.seeders ?: 0 }
+        )
+    }
+
+    /** "tt0944947:1:2" for an episode, "tt0133093" for a movie. */
+    fun videoId(id: String, season: Int?, episode: Int?) = if (season != null && episode != null) "$id:$season:$episode" else id
+
+    private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }.orEmpty()
+}

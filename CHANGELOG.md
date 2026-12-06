@@ -1,0 +1,8 @@
+# Changelog
+
+What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
+
+## 1.0.0
+
+First Kotlin release, based on Homedroid 0.9.8.2 beta (GPL-3.0, Sudipta Goswami). See
+[RELEASE_NOTES.md](RELEASE_NOTES.md). The earlier Aurel client (0.x, Rust) stays in git history.

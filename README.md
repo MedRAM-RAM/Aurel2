@@ -1,23 +1,53 @@
-# Aurel
+# Aurel: a home media server on an Android phone
 
-The light app for [Aurel Server](https://github.com/MedRAM-RAM/Aurel-Server): discover movies and series, add them
-(they download on their own), and follow your library and downloads. Written in Rust with
-[Dioxus](https://dioxuslabs.com); about 4 MB.
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-3ddc84)](LICENSE)
+![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84)
+![ARM64](https://img.shields.io/badge/ABI-arm64--v8a-00e5ff)
 
-- **Discover**: popular, new and top rated titles, genre shelves and search (lists from Cinemeta).
-- **Add**: a movie in one tap; a series with a choice of what to download (whole series, latest season, future
-  episodes, missing episodes, first season, or picked seasons).
-- **Movies / Series / Downloads**: what is on the server, and download progress from Transmission.
-- **Server**: pair by pasting the link Aurel Server shows. The app only talks to the server's gateway on the home
-  network; the services' own keys never leave the server.
+Aurel runs Jellyfin and a torrent client on an Android phone, without root, and adds what an
+*arr stack used to do with less: find a movie or show through your Stremio addons, download it, and
+file it in the library under the right name. Open the web dashboard on any device at home.
 
-## Build
+**[Download](https://github.com/MedRAM-RAM/Aurel/releases)** · App id `com.aurel.home` · ARM64 phones
 
+## What it does
+
+- **Discover**: search movies and shows through the Stremio addons you add (Cinemeta and
+  OpenSubtitles v3 come pre-installed). Streams from every addon are ranked by resolution, size
+  limit and seeders; download the best one with one tap or choose. Shows: one episode or a season pack.
+- **Organizer**: finished downloads land in `Movies/Title (Year) [imdbid-tt…]/` and
+  `Shows/Title (Year) [imdbid-tt…]/Season 01/` as Jellyfin expects. Hard link (keeps seeding) or move,
+  quality upgrades (the replaced file is kept for 7 days), samples skipped, extras and subtitles kept
+  with their video, a preview of every run and undo. Files it cannot name wait for you.
+- **Subtitles**: fetched in your languages from your subtitle addons after each import.
+- **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
+  any device at home, with seeking and its subtitles. Off by default.
+
+## Modules and what they cost
+
+| Module | Memory | CPU |
+|--------|--------|-----|
+| Jellyfin | 200–450 MB | high when converting video |
+| qBittorrent | 40–150 MB | medium |
+| aria2 | 10–30 MB | low |
+| Stremio library addon | 5–20 MB | low |
+
+Services run as Alpine Linux processes under PRoot, downloaded from Alpine when you install them.
+
+## Building
+
+```sh
+native/build-all.sh arm64-v8a      # proot and ffmpeg, needs the Android NDK
+./gradlew testDebugUnitTest assembleRelease
+node --test tests/*.test.cjs        # dashboard tests against tests/dashboard-mock
 ```
-cargo install dioxus-cli --version 0.7.11 --locked
-rustup target add aarch64-linux-android
-dx bundle --platform android --release --target aarch64-linux-android
-```
 
-CI (`.github/workflows/apk.yml`) also sets the version code and signs the APK, and publishes every push as a
-GitHub release `build-<run>-<version>`.
+Release signing: `keystore.properties` locally (see `keystore.properties.example`) or the
+`AUREL_KEYSTORE_BASE64`, `AUREL_KEYSTORE_PASSWORD`, `AUREL_KEY_ALIAS` and `AUREL_KEY_PASSWORD`
+repository secrets in CI. Without them builds are signed with `app/debug.keystore`, a public key.
+
+## Credits and license
+
+Aurel is based on [Homedroid](https://github.com/sudiptacmd/homedroid) by **Sudipta Goswami**, and
+like it is licensed under the [GNU GPL v3](LICENSE). Bundled and downloaded components:
+[THIRD_PARTY.md](THIRD_PARTY.md).
