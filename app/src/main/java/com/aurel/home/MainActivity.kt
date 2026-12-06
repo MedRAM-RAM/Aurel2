@@ -47,6 +47,9 @@ class MainActivity : MobileActivity() {
     private val serviceRows = linkedMapOf<String, Pair<MobileUi.ListRow, MobileUi.Pill>>()
 
 
+    private lateinit var downloadsBanner: MobileUi.Banner
+    private var downloadsTick = 0
+
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var sampling = false
     private val ui = Handler(Looper.getMainLooper())
@@ -54,6 +57,7 @@ class MainActivity : MobileActivity() {
         override fun run() {
             refresh()
             sampleVitals()
+            if (downloadsTick++ % 2 == 0) sampleDownloads()
             ui.postDelayed(this, 2000)
         }
     }
@@ -69,6 +73,12 @@ class MainActivity : MobileActivity() {
             getString(R.string.home_warm_body))
         heat.view.visibility = View.GONE
         page.addView(heat.view)
+
+        downloadsBanner = design.banner(Tone.Primary, Icon.Download, getString(R.string.dl_title), null, getString(R.string.lib_show)) {
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
+        downloadsBanner.view.visibility = View.GONE
+        page.addView(downloadsBanner.view, design.lp(top = Space.SM))
 
         page.addView(design.header(getString(R.string.home_vitals)))
         battery = design.gaugeTile(Icon.Battery, getString(R.string.home_battery))
@@ -92,6 +102,19 @@ class MainActivity : MobileActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         refresh()
+    }
+
+    /** A line on the Overview while something is downloading: how many and how fast. */
+    private fun sampleDownloads() {
+        if (!ServerService.active) { runOnUiThread { downloadsBanner.view.visibility = View.GONE }; return }
+        worker.execute {
+            val s = runCatching { MediaHost.engine(this).downloads.snapshot() }.getOrNull() ?: return@execute
+            val n = s.items.count { it.state == DownloadsCore.State.ACTIVE || it.state == DownloadsCore.State.METADATA }
+            runOnUiThread {
+                if (n > 0) { downloadsBanner.set(Tone.Primary, Icon.Download, getString(R.string.dl_overview_card, n, DownloadsCore.speedText(s.down)), null); downloadsBanner.view.visibility = View.VISIBLE }
+                else downloadsBanner.view.visibility = View.GONE
+            }
+        }
     }
 
     private fun buildHero(): LinearLayout {

@@ -19,6 +19,11 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
   127.0.0.1:8081, aria2 JSON-RPC on 6800).
 - `Organizer` + `OrganizerCore` file downloads under `Movies` and `Shows` with Jellyfin names; every run
   is journaled for undo; replaced files go to `.aurel-trash/<run>/` for 7 days.
+- `DownloadsCore` (links, states, rates, filters; pure) and `DownloadHub` (`MediaEngine.downloads`): the download manager
+  over aria2 (one batched `system.multicall` per poll) and qBittorrent. Screens: `DownloadsActivity` (list, add, limits),
+  `DownloadActivity` (one download). All hub calls block: run them off the UI thread.
+- `MediaNameCore` is checked against `ParserCorpusTest` (about 1,000 names from Sonarr's and GuessIt's tests, in
+  `src/test/resources/corpus`); keep its pass rate from dropping.
 - `LibraryAddon` (port 7070) is a Stremio addon for the home network; its key is a secret: never log it.
 
 ## Checks

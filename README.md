@@ -15,10 +15,15 @@ file it in the library under the right name. Everything is controlled from the a
 - **Discover**: search movies and shows through the Stremio addons you add (Cinemeta and
   OpenSubtitles v3 come pre-installed). Streams from every addon are ranked by resolution, size
   limit and seeders; download the best one with one tap or choose. Shows: one episode or a season pack.
+- **Downloads**: one download manager for torrents and ordinary files. Paste links (http, https, ftp,
+  sftp, magnet, .torrent, .metalink) or open a magnet or .torrent from the browser; aria2 (several
+  connections per file, resumes) and qBittorrent do the work. Live progress, queue, speed limits, per-file
+  choice in a torrent, retry, remove with or without files.
 - **Organizer**: finished downloads land in `Movies/Title (Year) [imdbid-tt…]/` and
   `Shows/Title (Year) [imdbid-tt…]/Season 01/` as Jellyfin expects. Hard link (keeps seeding) or move,
   quality upgrades (the replaced file is kept for 7 days), samples skipped, extras and subtitles kept
-  with their video, a preview of every run and undo. Files it cannot name wait for you.
+  with their video, discs "CD1/CD2" joined as "- part1/- part2", a preview of every run and undo. Release names
+  are read like Sonarr and GuessIt do (anime, daily shows, multi-episode files, languages, editions). Files it cannot name wait for you.
 - **Subtitles**: fetched in your languages from your subtitle addons after each import.
 - **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
   any device at home, with seeking and its subtitles. Off by default.

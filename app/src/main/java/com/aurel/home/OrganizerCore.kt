@@ -39,6 +39,7 @@ object OrganizerCore {
         val name get() = path.substringAfterLast('/')
         val dir get() = path.substringBeforeLast('/', "")
         val parentName get() = dir.substringAfterLast('/').ifEmpty { null }
+        val grandparentName get() = dir.substringBeforeLast('/', "").substringAfterLast('/').ifEmpty { null }
         /** The top folder of a torrent with several files, or null for a single file in the root. */
         val root get() = path.substringBefore('/', "").ifEmpty { null }
     }
@@ -141,7 +142,7 @@ object OrganizerCore {
     }
 
     fun plan(c: Candidate, lib: Library): Plan {
-        val parsed = MediaNameCore.parse(c.name, c.parentName)
+        val parsed = MediaNameCore.parse(c.name, c.parentName, c.grandparentName)
         val q = parsed.quality
         val ext = MediaNameCore.extension(c.name)
         if (SAMPLE.containsMatchIn(c.name) && c.size < 400L * 1024 * 1024 || c.path.split('/').dropLast(1).any { it.equals("sample", true) || it.equals("samples", true) })
@@ -171,7 +172,9 @@ object OrganizerCore {
         if (c.request == null && c.lookup == null && id.year == null)
             return Plan(c.path, Action.REVIEW, null, id, q, "No year in the name: check the title")
         val folder = existingFolder(lib, MOVIES, id) ?: folderName(id)
-        return place(c, "$MOVIES/$folder", movieBase(id), ext, id, q, lib)
+        // A movie split over discs ("CD1", "CD2"): Jellyfin joins "Name (2004) - part1.avi", "- part2.avi".
+        val base = movieBase(id) + (parsed.part?.let { " - part$it" } ?: "")
+        return place(c, "$MOVIES/$folder", base, ext, id, q, lib)
     }
 
     private fun place(c: Candidate, dir: String, base: String, ext: String, id: Identity, q: MediaNameCore.Quality, lib: Library): Plan {

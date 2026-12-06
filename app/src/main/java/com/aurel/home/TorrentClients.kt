@@ -149,15 +149,23 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
 class Aria2(private val alpineRoot: File, private val url: String = "http://127.0.0.1:6800/jsonrpc") : TorrentClient {
     override val id = "aria2"
 
-    private fun token() = "token:" + (runCatching { File(alpineRoot, "var/lib/aria2/aria2.conf").readLines() }.getOrDefault(emptyList())
+    internal fun token() = "token:" + (runCatching { File(alpineRoot, "var/lib/aria2/aria2.conf").readLines() }.getOrDefault(emptyList())
         .firstOrNull { it.startsWith("rpc-secret=") }?.substringAfter('=')?.trim().orEmpty())
 
-    private fun call(method: String, vararg params: Any): Any? {
+    internal fun call(method: String, vararg params: Any?): Any? {
         val body = JSONObject().put("jsonrpc", "2.0").put("id", "aurel").put("method", method)
-            .put("params", JSONArray().put(token()).apply { params.forEach { put(it) } })
+            .put("params", JSONArray().put(token()).apply { params.forEach { put(it ?: JSONObject.NULL) } })
         val answer = JSONObject(TorrentClients.request(url, body.toString(), "application/json"))
         answer.optJSONObject("error")?.let { throw IOException(it.optString("message", "aria2 error")) }
         return answer.opt("result")
+    }
+
+    /** Several calls in one request (system.multicall takes no secret of its own; each call carries [token]). */
+    internal fun multicall(calls: JSONArray): JSONArray {
+        val body = JSONObject().put("jsonrpc", "2.0").put("id", "aurel").put("method", "system.multicall").put("params", JSONArray().put(calls))
+        val answer = JSONObject(TorrentClients.request(url, body.toString(), "application/json"))
+        answer.optJSONObject("error")?.let { throw IOException(it.optString("message", "aria2 error")) }
+        return answer.getJSONArray("result")
     }
 
     override fun running() = runCatching { call("aria2.getVersion") }.isSuccess

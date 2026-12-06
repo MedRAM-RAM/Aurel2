@@ -107,7 +107,7 @@ object LibraryIndex {
         File(root, OrganizerCore.SHOWS).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { d ->
             val eps = LinkedHashMap<String, File>()
             d.walkTopDown().maxDepth(2).filter { it.isFile && MediaNameCore.isVideo(it.name) && !it.name.startsWith(".") }.forEach { f ->
-                val p = MediaNameCore.parse(f.name, f.parentFile?.name)
+                val p = MediaNameCore.parse(f.name, f.parentFile?.name, f.parentFile?.parentFile?.name)
                 val season = p.season ?: Regex("""(?i)season\s*(\d+)""").find(f.parentFile?.name.orEmpty())?.groupValues?.get(1)?.toInt() ?: 1
                 p.episodes.forEach { e -> eps.putIfAbsent("$season:$e", f) }
             }

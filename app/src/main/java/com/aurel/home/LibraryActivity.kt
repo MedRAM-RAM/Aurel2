@@ -61,7 +61,7 @@ class LibraryActivity : MobileActivity() {
             val reqs = r.getOrNull()?.optJSONArray("requests") ?: return@mediaCall
             val active = (0 until reqs.length()).count { reqs.getJSONObject(it).optString("state") in setOf("downloading", "downloaded") }
             if (active > 0) downloads.addView(design.banner(Tone.Primary, Icon.Download, getString(R.string.lib_downloading_n, active), null, getString(R.string.lib_show)) {
-                startActivity(Intent(this, OrganizerActivity::class.java))
+                startActivity(Intent(this, DownloadsActivity::class.java))
             }.view, design.lp(bottom = Space.MD))
         }
     }

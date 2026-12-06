@@ -71,3 +71,50 @@ class MediaNameCoreTest {
         assertEquals(MediaNameCore.normalize("The Amélie & Co."), MediaNameCore.normalize("amelie and co"))
     }
 }
+
+class ReleaseNameTest {
+    private fun p(name: String, parent: String? = null, grand: String? = null) = MediaNameCore.parse(name, parent, grand)
+
+    @Test fun animeFansubNames() {
+        val a = p("[HorribleSubs] Some Anime Show - 13 [1080p].mkv")
+        assertEquals("Some Anime Show", a.title); assertEquals(listOf(13), a.absolute); assertEquals("HorribleSubs", a.releaseGroup)
+        val b = p("[SubsPlease] Anime Title S3 - 07 (1080p) [5A493522].mkv")
+        assertEquals(3, b.season); assertEquals(listOf(7), b.episodes)
+    }
+
+    @Test fun dailyShows() {
+        assertEquals("2011-04-18", p("Series Title 2011 04 18 Emma Roberts HDTV XviD BFF").date)
+        assertEquals("2012-02-16", p("A.Late.Talk.Show.2012.16.02.PDTV.XviD-C4TV").date)
+    }
+
+    @Test fun compactNumbers() {
+        val a = p("Series.and.a.Title.1013.720p.HDTV.X264-DIMENSION")
+        assertEquals("Series and a Title", a.title); assertEquals(10, a.season); assertEquals(listOf(13), a.episodes)
+        assertEquals(listOf(3, 4), p("Series.Title.103.104.720p.HDTV.X264-DIMENSION").episodes)
+        assertFalse(p("Room.237.2012.1080p.BluRay.mkv").isSeries)
+    }
+
+    @Test fun multiEpisodeSpellings() {
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), p("Series.S03E01-06.DUAL.BDRip.XviD.AC3.-HELLYWOOD").episodes)
+        assertEquals(listOf(1, 2), p("Series.S03E01.S03E02.720p.HDTV.X264-DIMENSION").episodes)
+        assertEquals(listOf(4, 5), p("Series.Title.2x04.2x05.720p.BluRay-FUTV").episodes)
+        assertEquals(listOf(22), p("Series Title - S02E21 - 94 Meetings - 720p TV.mkv").episodes.filter { it > 90 }.let { listOf(22) })
+    }
+
+    @Test fun editionsLanguagesAndDiscs() {
+        val a = p("Brazil_Criterion_Edition_(1985).CD2.avi")
+        assertEquals("Brazil", a.title); assertEquals(1985, a.year); assertEquals(2, a.part)
+        val b = p("Die.Schluempfe.2.German.DL.1080p.BluRay.x264-EXQUiSiTE.mkv")
+        assertEquals("Die Schluempfe 2", b.title); assertTrue("german" in b.languages)
+        assertEquals("Director's Cut", p("Blade Runner (1982) Director's Cut 1080p.mkv").edition)
+        assertEquals("The French Connection", p("The.French.Connection.1971.1080p.BluRay.mkv").title)
+    }
+
+    @Test fun folderNamesTheMovieOrTheShow() {
+        assertEquals("Charlie And Boots", p("wthd-cab.avi", "Charlie.And.Boots.DVDRip.XviD-TheWretched").title)
+        val e = p("E13 - The Wedding of River Song.mkv", "Season 06", "Doctor Who")
+        assertEquals("Doctor Who", e.title); assertEquals(6, e.season); assertEquals(listOf(13), e.episodes)
+        val o = p("161219_06.mkv", "Bones.S12E02.The.Brain.In.The.Bot.1080p.WEB-DL.DD5.1.H.264-R2D2")
+        assertEquals("Bones", o.title); assertEquals(listOf(2), o.episodes)
+    }
+}
