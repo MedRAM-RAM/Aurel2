@@ -6,7 +6,7 @@
 
 Aurel runs Jellyfin and a torrent client on an Android phone, without root, and adds what an
 *arr stack used to do with less: find a movie or show through your Stremio addons, download it, and
-file it in the library under the right name. Open the web dashboard on any device at home.
+file it in the library under the right name. Everything is controlled from the app itself: no web dashboard, no open control port.
 
 **[Download](https://github.com/MedRAM-RAM/Aurel/releases)** · App id `com.aurel.home` · ARM64 phones
 
@@ -39,7 +39,6 @@ Services run as Alpine Linux processes under PRoot, downloaded from Alpine when 
 ```sh
 native/build-all.sh arm64-v8a      # proot and ffmpeg, needs the Android NDK
 ./gradlew testDebugUnitTest assembleRelease
-node --test tests/*.test.cjs        # dashboard tests against tests/dashboard-mock
 ```
 
 Release signing: `keystore.properties` locally (see `keystore.properties.example`) or the

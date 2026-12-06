@@ -1,4 +1,7 @@
-What's new in 1.0.1
+What's new in 1.1.0
 
-- New Media tab in the app, and Discover / Library / Files tiles on Overview: they open Discover and Library inside the app. The Stremio library address can be copied from the Media tab.
-- Removed what a media phone doesn't need: keep-screen-on and the standby screen, the "Modules & connections" shortcuts, and leftover SSH, tunnel, camera and AI texts in every language.
+- The web dashboard and its port 8800 are gone. Everything is in the app, in the app's own design.
+- Discover tab: search movies and shows through your Stremio addons, open a title, download the best stream or choose one; for shows pick a season, an episode or the whole season. Manage your addons from the top bar.
+- Library tab: downloads with progress, files waiting for you, past organizer runs with undo, the organizer's settings and the Stremio library addon (copy its address, open it in Stremio, make a new one).
+- Settings: app updates are checked and installed from the app. The dashboard password is gone.
+- Overview no longer shows a dashboard address; the Files browser went with the dashboard.

@@ -83,7 +83,7 @@ class Config(ctx: Context) {
         get() = prefs.getString("torrent_client", "auto")!!
         set(v) = prefs.edit().putString("torrent_client", v).apply()
 
-    /** Set while an update from the dashboard installs, so the server comes back afterwards. */
+    /** Set while an app update installs, so the server comes back afterwards. */
     var resumeAfterUpdate: Boolean
         get() = prefs.getBoolean("resume_after_update", false)
         // commit(), not apply(): the process is killed as soon as the update installs.
@@ -106,32 +106,6 @@ class Config(ctx: Context) {
 
     fun setDisabled(id: String, off: Boolean) = prefs.edit().putBoolean("disabled.$id", off).apply()
 
-    /** Password for the web dashboard, generated on first use. */
-    var dashboardPassword: String
-        // An unreadable one is not replaced: no password matches "" until the keystore recovers
-        // or the user sets a new password on the phone.
-        get() = secrets.get("dashboard_password")
-            ?: if (secrets.unreadable("dashboard_password")) "" else randomPassword().also { secrets.put("dashboard_password", it) }
-        set(value) = secrets.put("dashboard_password", value)
-
-    private fun randomPassword(): String {
-        val alphabet = "abcdefghijkmnpqrstuvwxyz23456789"
-        val rnd = java.security.SecureRandom()
-        return (1..12).map { alphabet[rnd.nextInt(alphabet.length)] }.chunked(4)
-            .joinToString("-") { it.joinToString("") }
-    }
-
-    /** Expiring hashed sessions and failed-password counters. Legacy sessions require a new login. */
-    var dashboardAuth: String
-        get() = prefs.getString("dashboard_auth_v2", "{}")!!
-        set(v) {
-            // Persist before accepting a new session or another attempt, including across process death.
-            check(prefs.edit().remove("dashboard_sessions").putString("dashboard_auth_v2", v).commit()) {
-                "Could not persist authentication state"
-            }
-        }
-
-    val dashboardPort: Int get() = 8800
 
     /** DNS servers for Alpine and apps, comma-separated; empty uses the network's (see [DnsConfig]). */
     var appsDns: String
@@ -140,6 +114,6 @@ class Config(ctx: Context) {
 
     companion object {
         /** Ports an app may listen on, minus the one Aurel itself uses. */
-        fun validPort(port: Int) = port in 1024..65535 && port != 8800 && port != LibraryAddon.PORT
+        fun validPort(port: Int) = port in 1024..65535 && port != LibraryAddon.PORT
     }
 }

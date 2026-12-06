@@ -19,8 +19,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Updates the app from the web dashboard: downloads the APK for this phone's CPU from the
- * latest GitHub release (or takes one uploaded from the browser), checks it is Aurel
+ * Updates the app: downloads the APK for this phone's CPU from the
+ * latest GitHub release, checks it is Aurel
  * signed with the same key, and hands it to PackageInstaller.
  *
  * Android asks for confirmation on the phone (a notification opens the prompt), except on
@@ -116,15 +116,6 @@ object Updater {
     }
 
     /** Installs an APK uploaded from the browser. */
-    fun installUpload(ctx: Context, r: Request): String? {
-        if (r.length <= 0 || r.length > 512L shl 20) return "Upload an APK of up to 512 MB"
-        total = r.length
-        return startJob(ctx, async = false) { apk ->
-            apk.outputStream().use { if (!r.bodyTo(it)) throw IOException("upload interrupted") }
-            done = r.length
-        }
-    }
-
     private fun startJob(ctx: Context, async: Boolean = true, fetch: (File) -> Unit): String? {
         synchronized(this) {
             if (busy) return "An update is already in progress"

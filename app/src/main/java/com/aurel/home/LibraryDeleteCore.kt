@@ -3,7 +3,7 @@ package com.aurel.home
 /**
  * The second confirmation for deleting an app's library (media, photos, mail). A library can
  * hold hundreds of gigabytes and is often shared by several apps, so ticking one checkbox is not
- * enough: the phone, the web dashboard and the API all require the word [PHRASE] as well.
+ * enough: the phone requires the word [PHRASE] as well.
  */
 object LibraryDeleteCore {
     const val PHRASE = "delete"

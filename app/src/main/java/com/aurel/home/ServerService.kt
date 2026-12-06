@@ -103,7 +103,7 @@ class ServerService : Service() {
     // App installs can take many minutes; they run beside the supervisor, one at a time.
     private val installer = Executors.newSingleThreadExecutor()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private var dashboard: Dashboard? = null
+    private var media: MediaHost? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -121,11 +121,11 @@ class ServerService : Service() {
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "aurel:server")
             .apply { setReferenceCounted(false); acquire() }
         worker.execute(::launch)
-        dashboard = Dashboard(this).also {
+        media = MediaHost(this).also {
             try {
                 it.start()
-            } catch (e: java.io.IOException) {
-                Jobs.line("dashboard could not start: ${e.message}")
+            } catch (e: Exception) {
+                Jobs.line("media engine could not start: ${e.message}")
             }
         }
         current = this
@@ -156,7 +156,7 @@ class ServerService : Service() {
         installer.shutdownNow()
         scheduler.shutdownNow()
         worker.execute(::shutdown)
-        dashboard?.stop()
+        media?.stop()
         wifiLock?.release()
         wakeLock?.release()
         super.onDestroy()

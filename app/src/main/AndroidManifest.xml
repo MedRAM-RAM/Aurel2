@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Updating the app from the web dashboard. -->
+    <!-- Updating the app from Settings. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Only when the user moves a media library to shared storage, an SD card or a USB drive. -->
@@ -22,7 +22,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <!-- Cleartext HTTP is allowed: the dashboard and every service (Jellyfin, the torrent clients,
+    <!-- Cleartext HTTP is allowed: every service (Jellyfin, the torrent clients,
          the Stremio library addon) answer plain HTTP on the home network and on 127.0.0.1. -->
     <application
         android:allowBackup="false"
@@ -49,18 +49,15 @@
             android:label="@string/label_apps"
             android:parentActivityName=".MainActivity" />
 
-        <activity
-            android:name=".MediaActivity"
-            android:exported="false"
-            android:label="@string/nav_media"
-            android:parentActivityName=".MainActivity" />
+        <activity android:name=".DiscoverActivity" android:exported="false"
+            android:label="@string/nav_discover" android:parentActivityName=".MainActivity" />
+        <activity android:name=".LibraryActivity" android:exported="false"
+            android:label="@string/nav_library" android:parentActivityName=".MainActivity" />
+        <activity android:name=".TitleActivity" android:exported="false"
+            android:label="@string/nav_discover" android:parentActivityName=".DiscoverActivity" />
 
         <activity android:name=".SettingsActivity" android:exported="false"
             android:label="@string/label_settings" android:parentActivityName=".MainActivity" />
-        <activity android:name=".DashboardActivity" android:exported="false"
-            android:label="@string/label_dashboard" android:windowSoftInputMode="adjustResize"
-            android:enableOnBackInvokedCallback="true"
-            android:parentActivityName=".MainActivity" />
 
         <activity android:name=".LockActivity" android:exported="false"
             android:label="@string/label_lock" android:launchMode="singleTop"

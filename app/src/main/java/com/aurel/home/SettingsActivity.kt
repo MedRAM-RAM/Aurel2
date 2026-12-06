@@ -34,7 +34,7 @@ class SettingsActivity : MobileActivity() {
         cfg = Config(this)
         val page = design.page(SettingsActivity::class.java, getString(R.string.nav_settings))
 
-        // Language (applies to the phone app only; the web dashboard and help pages stay English)
+        // Language (applies to the app)
         val language = design.group(page, getString(R.string.settings_language))
         language.item(design.listRow(Icon.Globe, getString(R.string.settings_language),
             getString(R.string.settings_language_body), value = languageName(cfg.language)) {
@@ -98,10 +98,6 @@ class SettingsActivity : MobileActivity() {
         }
         security.item(lockAfter.view)
 
-        // Access & security
-        val access = design.group(page, getString(R.string.settings_access))
-        access.item(design.listRow(Icon.Key, getString(R.string.settings_dashboard_password), getString(R.string.settings_dashboard_password_body)) { editPassword() }.view)
-
         // Phone & permissions
         val phone = design.group(page, getString(R.string.settings_phone))
         background = design.listRow(Icon.Bolt, getString(R.string.settings_background), "") {
@@ -128,7 +124,7 @@ class SettingsActivity : MobileActivity() {
 
         // About
         val about = design.group(page, getString(R.string.settings_about))
-        about.item(design.listRow(Icon.Download, getString(R.string.settings_updates), getString(R.string.settings_updates_body), Trailing.External) { DashboardActivity.open(this, "settings") }.view)
+        about.item(design.listRow(Icon.Download, getString(R.string.settings_updates), getString(R.string.settings_updates_body)) { updateSheet() }.view)
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         page.addView(design.text(getString(R.string.settings_version, version), TypeStyle.BodySmall, p.onSurfaceVariant).apply {
             gravity = android.view.Gravity.CENTER
@@ -140,7 +136,7 @@ class SettingsActivity : MobileActivity() {
 
     override fun onResumeUnlocked() = bind()
 
-    /** Shows the current values; settings can also change from the web dashboard. */
+    /** Shows the current values; settings can change elsewhere too. */
     private fun bind() {
         autostart.set(cfg.autostart, animate = false)
         dns.setValue(cfg.appsDns.ifEmpty { getString(R.string.settings_automatic) })
@@ -260,22 +256,59 @@ class SettingsActivity : MobileActivity() {
         s.show()
     }
 
-    // --- access -----------------------------------------------------------------------------
+    // --- updates ----------------------------------------------------------------------------
 
-    private fun editPassword() = editor(getString(R.string.settings_dashboard_password), getString(R.string.settings_password_sheet_body)) { s ->
-        val password = design.field(s.body, getString(R.string.settings_new_password), "", secret = true, supporting = getString(R.string.settings_password_support))
-        val confirm = design.field(s.body, getString(R.string.settings_confirm_password), "", secret = true)
-        val save: () -> Boolean = {
-            listOf(password, confirm).forEach { it.error(null) }
-            val value = password.value
-            when {
-                !PhoneSettings.validPassword(value) -> { password.error(getString(R.string.settings_password_error)); false }
-                value != confirm.value -> { confirm.error(getString(R.string.settings_password_mismatch)); false }
-                else -> { Dashboard.changePasswordFromPhone(this, value); design.snackbar(getString(R.string.settings_password_changed)); true }
+    private fun updateSheet() {
+        val s = design.sheet(getString(R.string.settings_updates))
+        val line = design.text(getString(R.string.update_checking), TypeStyle.BodyLarge, p.onSurfaceVariant)
+        s.body.addView(line, design.lp(top = Space.XS))
+        val progress = LinearProgress(this, p.alpha(p.primary, 0.2f), p.primary).apply { visibility = View.GONE }
+        s.body.addView(progress, design.lp(top = Space.MD))
+        val actions = design.row()
+        s.body.addView(actions, design.lp(top = Space.LG))
+        var open = true
+        s.onClosed = { open = false }
+        s.done(); s.show()
+
+        fun show(u: org.json.JSONObject) {
+            val latest = u.optJSONObject("latest")
+            val state = u.optString("state")
+            actions.removeAllViews()
+            val installing = state == "downloading" || state == "installing" || state == "confirm"
+            progress.visibility = if (state == "downloading") View.VISIBLE else View.GONE
+            if (state == "downloading" && u.optLong("total") > 0) progress.fraction = u.optLong("done").toFloat() / u.optLong("total")
+            line.text = when {
+                state == "downloading" -> getString(R.string.update_downloading, u.optLong("done") / 1_048_576)
+                state == "installing" -> getString(R.string.update_installing)
+                state == "confirm" -> getString(R.string.update_confirm)
+                u.optString("error").isNotEmpty() && !u.isNull("error") -> u.optString("error")
+                !u.isNull("checkError") -> u.optString("checkError")
+                u.optBoolean("available") -> getString(R.string.update_available, latest?.optString("version").orEmpty(), u.optString("version"))
+                else -> getString(R.string.update_current, u.optString("version"))
             }
+            if (!installing && u.optBoolean("available")) actions.addView(design.button(getString(R.string.update_install), ButtonKind.Filled, Icon.Download) {
+                Thread { val err = Updater.installLatest(this); runOnUiThread { err?.let { design.snackbar(it) } } }.start()
+            })
+            if (!installing) actions.addView(design.button(getString(R.string.update_check), ButtonKind.Text, Icon.Refresh) { poll(true) }, design.lp(-2, -2, start = Space.SM))
         }
-        save
+        fun loop() {
+            if (!open || isFinishing || isDestroyed) return
+            Thread {
+                val u = runCatching { Updater.json(this, false) }.getOrNull()
+                runOnUiThread { if (u != null && open) show(u); ui.postDelayed({ loop() }, 1000) }
+            }.start()
+        }
+        pollNow = { force ->
+            Thread {
+                val u = runCatching { Updater.json(this, force) }.getOrNull()
+                runOnUiThread { if (u != null && open) show(u) }
+            }.start()
+        }
+        loop()
     }
+
+    private var pollNow: (Boolean) -> Unit = {}
+    private fun poll(force: Boolean) = pollNow(force)
 
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy() }
 

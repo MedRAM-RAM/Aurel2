@@ -8,7 +8,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Resolves update status for installed catalog apps without blocking dashboard polling.
+ * Resolves update status for installed catalog apps without blocking the screens.
  *
  * Pinned apps (`oci`, `stamp`) and `manual` apps are evaluated locally in memory; online apps
  * (`apk`, `pypi`) are checked asynchronously and cached for [CHECK_EVERY_MS].
