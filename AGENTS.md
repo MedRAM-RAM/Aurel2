@@ -12,6 +12,8 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
   Sonarr, Radarr and Prowlarr were removed on purpose: Discover and the organizer replace them.
 - There is no web dashboard and no control port: every screen is native (`MobileUi`, `*Activity.kt`). Screens call the media engine in-process through `MediaHost.call` (same JSON API as `MediaEngine.handle`); only the Stremio library addon listens on a port (7070).
 - No telemetry; only contact services the user installed or addons the user added.
+  Two opt-outs the user can switch off: TMDB (only with the user's own key, `Tmdb`/`TmdbCore`) and the weekly
+  tracker list from GitHub (`TrackersCore.LIST_URL`).
 
 ## Media
 - `MediaEngine` owns Discover (`discover/*`) and the library (`library/*`), the request list

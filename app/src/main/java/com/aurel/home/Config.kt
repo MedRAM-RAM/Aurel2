@@ -67,6 +67,16 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("media_notices", true)
         set(v) = prefs.edit().putBoolean("media_notices", v).apply()
 
+    /** The user's TMDB API key (v3) or read access token (v4); empty for Cinemeta only. */
+    var tmdbKey: String
+        get() = secrets.get("tmdb_key").orEmpty()
+        set(v) = secrets.put("tmdb_key", v.trim())
+
+    /** Refresh the public tracker list weekly from a well-known list on GitHub. */
+    var trackersAuto: Boolean
+        get() = prefs.getBoolean("trackers_auto", true)
+        set(v) = prefs.edit().putBoolean("trackers_auto", v).apply()
+
     /** Organize finished downloads on its own, every few minutes. */
     var organizeAuto: Boolean
         get() = prefs.getBoolean("organize_auto", true)

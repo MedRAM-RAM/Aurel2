@@ -269,6 +269,9 @@ class OrganizerActivity : MobileActivity() {
         g.item(design.switchRow(Icon.Bell, getString(R.string.lib_notices), getString(R.string.lib_notices_body), cfg.mediaNotices) { cfg.mediaNotices = it }.row.view)
         g.item(design.switchRow(Icon.Refresh, getString(R.string.lib_auto), getString(R.string.lib_auto_body), cfg.organizeAuto) { cfg.organizeAuto = it }.row.view)
         g.item(design.switchRow(Icon.Search, getString(R.string.lib_lookup), getString(R.string.lib_lookup_body), cfg.organizeLookup) { cfg.organizeLookup = it }.row.view)
+        g.item(design.listRow(Icon.Key, getString(R.string.lib_tmdb), getString(R.string.lib_tmdb_body),
+            value = getString(if (cfg.tmdbKey.isBlank()) R.string.lib_off else R.string.lib_tmdb_on)) { tmdbSheet() }.view)
+        g.item(design.switchRow(Icon.Network, getString(R.string.lib_trackers_auto), getString(R.string.lib_trackers_auto_body), cfg.trackersAuto) { cfg.trackersAuto = it }.row.view)
         g.item(design.switchRow(Icon.Trash, getString(R.string.lib_remove_finished), getString(R.string.lib_remove_finished_body), cfg.removeFinished) { cfg.removeFinished = it }.row.view)
         g.item(design.listRow(Icon.Globe, getString(R.string.lib_subtitles), getString(R.string.lib_subtitles_body), value = cfg.subtitleLangs.ifEmpty { getString(R.string.lib_off) }) { subtitleSheet() }.view)
         val resolutions = listOf(2160, 1080, 720, 480, 0)
@@ -325,6 +328,22 @@ class OrganizerActivity : MobileActivity() {
         if (ServerService.running) ServerService.restart(this)
         design.snackbar(getString(R.string.lib_folder_set, target.path), long = true)
         drawSettings()
+    }
+
+    private fun tmdbSheet() {
+        val s = design.sheet(getString(R.string.lib_tmdb), getString(R.string.lib_tmdb_sheet))
+        val f = design.field(s.body, getString(R.string.lib_tmdb_key), cfg.tmdbKey, secret = true, mono = true)
+        s.actions(getString(R.string.common_save)) {
+            val key = f.value.trim()
+            cfg.tmdbKey = key
+            drawSettings()
+            if (key.isNotEmpty()) background({ Tmdb.test(key) }) { r ->
+                r.onSuccess { design.snackbar(getString(R.string.lib_tmdb_works, it)) }
+                r.onFailure { design.snackbar(getString(R.string.lib_tmdb_failed, it.message ?: it.javaClass.simpleName), long = true) }
+            }
+            true
+        }
+        s.show()
     }
 
     private fun subtitleSheet() {

@@ -41,8 +41,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Bump both for every build: the updater compares versionName, Android needs a higher versionCode.
-        versionCode = 107
-        versionName = "1.6.0"
+        versionCode = 108
+        versionName = "1.7.0"
     }
 
     signingConfigs {

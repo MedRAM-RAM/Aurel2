@@ -339,6 +339,15 @@
     <string name="notice_no_space">لا توجد مساحة كافية في %1$s: يلزم %2$s والمتاح %3$s</string>
     <string name="lib_notices">الإشعارات</string>
     <string name="lib_notices_body">عند اكتمال تنزيل أو وصوله إلى المكتبة أو حاجته إليك أو نفاد المساحة</string>
+    <string name="lib_tmdb">التعرّف عبر TMDB</string>
+    <string name="lib_tmdb_body">تعرّف أدق على التنزيلات بمفتاح TMDB المجاني وبأسماء إنجليزية، ويبقى Cinemeta احتياطياً</string>
+    <string name="lib_tmdb_on">مفعّل</string>
+    <string name="lib_tmdb_sheet">أنشئ حساباً مجانياً في themoviedb.org ثم الإعدادات > API. الصق مفتاح API أو رمز القراءة. اتركه فارغاً لاستخدام Cinemeta فقط.</string>
+    <string name="lib_tmdb_key">مفتاح API أو رمز القراءة</string>
+    <string name="lib_tmdb_works">يعمل TMDB: وُجد %1$s</string>
+    <string name="lib_tmdb_failed">لم يعمل TMDB: %1$s</string>
+    <string name="lib_trackers_auto">تحديث قائمة المتتبعات</string>
+    <string name="lib_trackers_auto_body">جلب أفضل المتتبعات العامة أسبوعياً من GitHub ‏(ngosang/trackerslist) وإضافتها إلى كل تورنت</string>
     <string name="lib_organizer">المنظّم</string>
     <string name="lib_method">طريقة وضع التنزيلات في المكتبة</string>
     <string name="lib_method_link">رابط صلب</string>

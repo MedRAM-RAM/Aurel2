@@ -173,7 +173,8 @@ class Organizer(
     private fun lookup(c: OrganizerCore.Candidate, cache: JSONObject): Identity? {
         val parsed = MediaNameCore.parse(c.name, c.parentName, c.grandparentName)
         val guess = OrganizerCore.identify(c, parsed) ?: return null
-        val key = guess.type + ":" + MediaNameCore.normalize(guess.name) + ":" + (guess.year ?: "")
+        // Misses are remembered too: a new TMDB key gets its own entries, so earlier misses are tried again.
+        val key = (if (cfg.tmdbKey.isNotBlank()) "tmdb:" else "") + guess.type + ":" + MediaNameCore.normalize(guess.name) + ":" + (guess.year ?: "")
         val hit = cache.optJSONObject(key)
         val meta = if (hit != null) hit.takeIf { it.has("id") } else {
             val m = runCatching { stremio.identify(guess.name, guess.year, guess.type) }.getOrNull()

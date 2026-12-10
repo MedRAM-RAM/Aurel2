@@ -125,18 +125,30 @@ object TrackersCore {
         "http://tracker.opentrackr.org:1337/announce", "http://tracker.gbitt.info:80/announce",
     )
 
+    /** Fetched from [LIST_URL] (cached for a week); used ahead of [DEFAULT]. */
+    @Volatile var fetched: List<String> = emptyList()
+
+    const val LIST_URL = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt"
+
     private fun key(t: String) = t.trim().lowercase().trimEnd('/')
 
+    /** The fetched list and the built-in one, without repeats, at most 60. */
+    fun all(): List<String> = (fetched + DEFAULT).distinctBy(::key).take(60)
+
+    /** Trackers from a downloaded list: one per line, udp/http/https/wss only. */
+    fun parse(text: String): List<String> = text.lineSequence().map { it.trim() }
+        .filter { Regex("""^(udp|https?|wss)://[A-Za-z0-9.\-]+(:\d+)?(/\S*)?$""").matches(it) }.distinctBy(::key).take(60).toList()
+
     /** [link] with the default trackers it lacks; anything that is not a magnet link is returned as it is. */
-    fun withTrackers(link: String, extra: List<String> = DEFAULT): String {
+    fun withTrackers(link: String, extra: List<String> = all()): String {
         if (!link.startsWith("magnet:", ignoreCase = true)) return link
         val have = Regex("[?&]tr=([^&]*)").findAll(link).map { key(runCatching { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }.getOrDefault(it.groupValues[1])) }.toSet()
         return link + extra.filter { key(it) !in have }.joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") }
     }
 
     /** aria2's bt-tracker value. */
-    fun ariaList(extra: List<String> = DEFAULT) = extra.joinToString(",")
+    fun ariaList(extra: List<String> = all()) = extra.joinToString(",")
 
     /** qBittorrent's add_trackers value: one tracker per line. */
-    fun qbitList(extra: List<String> = DEFAULT) = extra.joinToString("\n")
+    fun qbitList(extra: List<String> = all()) = extra.joinToString("\n")
 }
