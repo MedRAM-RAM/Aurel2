@@ -62,6 +62,11 @@ class Config(ctx: Context) {
         if (dir == null) remove("folder.$key") else putString("folder.$key", dir)
     }.apply()
 
+    /** Notifications for downloads and the library ([MediaNotices]). */
+    var mediaNotices: Boolean
+        get() = prefs.getBoolean("media_notices", true)
+        set(v) = prefs.edit().putBoolean("media_notices", v).apply()
+
     /** Organize finished downloads on its own, every few minutes. */
     var organizeAuto: Boolean
         get() = prefs.getBoolean("organize_auto", true)

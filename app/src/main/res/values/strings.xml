@@ -301,6 +301,23 @@
     <string name="lib_folder_cant">Couldn\'t create %1$s</string>
     <string name="lib_folder_clash">That folder is already used by another one, or Movies and Shows would sit inside a downloads folder</string>
     <string name="lib_folder_set">Now using %1$s. Existing files were not moved.</string>
+    <string name="notice_channel">Downloads and library</string>
+    <string name="notice_downloaded">Download complete</string>
+    <plurals name="notice_filed">
+        <item quantity="one">%1$d file added to the library</item>
+        <item quantity="other">%1$d files added to the library</item>
+    </plurals>
+    <string name="notice_review">Files wait for you</string>
+    <plurals name="notice_review_body">
+        <item quantity="one">%1$d file couldn\'t be identified: tap to file it</item>
+        <item quantity="other">%1$d files couldn\'t be identified: tap to file them</item>
+    </plurals>
+    <string name="notice_space">Running out of space</string>
+    <string name="notice_space_body">Only %2$s free in %1$s. Downloads there are paused until there is room again.</string>
+    <string name="notice_error">Couldn\'t add to the library</string>
+    <string name="notice_no_space">Not enough space in %1$s: needs %2$s, %3$s free</string>
+    <string name="lib_notices">Notifications</string>
+    <string name="lib_notices_body">When a download completes, reaches the library, needs you, or space runs out</string>
     <string name="lib_organizer">Organizer</string>
     <string name="lib_method">Putting downloads in the library</string>
     <string name="lib_method_link">Hard link</string>

@@ -29,7 +29,9 @@ class Organizer(
     data class Tracked(val identity: Identity, val requestId: String)
 
     /** [bySource]: each file filed in this run, by its download path, with its library-relative destination. */
-    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>, val bySource: Map<String, String> = emptyMap())
+    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>, val bySource: Map<String, String> = emptyMap(), val errors: List<String> = emptyList())
+
+    fun reviewCount(): Int = synchronized(lock) { load().optJSONArray("review")?.length() ?: 0 }
 
     // --- state --------------------------------------------------------------------------
 
@@ -110,6 +112,7 @@ class Organizer(
         val review = JSONArray()
         val imported = mutableListOf<String>()
         val bySource = LinkedHashMap<String, String>()
+        val errors = mutableListOf<String>()
         val runId = now.toString(36)
         val stillThere = HashSet<String>()
 
@@ -130,7 +133,7 @@ class Organizer(
             when (plan.action) {
                 Action.IMPORT, Action.UPGRADE -> {
                     val item = runCatching { place(f, plan, dirs, runId, fd.subs, r, fd.videosInRoot, beforeMove) }
-                        .getOrElse { e -> log.add("Could not file ${f.name}: ${e.message}"); null } ?: continue
+                        .getOrElse { e -> log.add("Could not file ${f.name}: ${e.message}"); errors += "${f.name}: ${e.message}"; null } ?: continue
                     items.put(item); imported += plan.destination!!; bySource[f.path] = plan.destination
                     qualities.put(plan.destination, plan.quality.score)
                     done.put(key, plan.destination)
@@ -155,7 +158,7 @@ class Organizer(
             if (cfg.organizeMethod == "move") for ((dir, _) in roots) cleanEmpty(dir, kindDirs)
             purgeTrash(dirs)
         }
-        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported, bySource)
+        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported, bySource, errors)
     }
 
     private fun reviewJson(path: String, size: Long, plan: OrganizerCore.Plan, hint: String?) = JSONObject()
@@ -219,6 +222,13 @@ class Organizer(
             copy(src, dest); return "copy"
         }
         if (method == "copy") { copy(src, dest); return "copy" }
+        // To another drive it is a copy: check the space before the torrent is taken away, so a failed move loses nothing.
+        val otherDrive = runCatching { Os.stat(src.path).st_dev != Os.stat(dest.parentFile!!.path).st_dev }.getOrDefault(false)
+        if (otherDrive) {
+            val free = dest.parentFile!!.usableSpace
+            if (free < src.length() + (64L shl 20))
+                throw java.io.IOException("not enough space in ${dest.parentFile!!.path}: needs ${DownloadsCore.sizeText(src.length())}, ${DownloadsCore.sizeText(free)} free")
+        }
         beforeMove(src)
         val size = src.length()
         if (src.renameTo(dest)) {
@@ -232,6 +242,10 @@ class Organizer(
     }
 
     private fun copy(src: File, dest: File) {
+        // Never start a copy that can't finish: keep 64 MB spare on the target drive.
+        val free = dest.parentFile!!.usableSpace
+        if (free < src.length() + (64L shl 20))
+            throw java.io.IOException("not enough space in ${dest.parentFile!!.path}: needs ${DownloadsCore.sizeText(src.length())}, ${DownloadsCore.sizeText(free)} free")
         val part = File(dest.parentFile, ".${dest.name}.aurel-part")
         FileInputStream(src).channel.use { input ->
             FileOutputStream(part).channel.use { out ->
