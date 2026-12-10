@@ -186,6 +186,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
 
     private fun ariaOptions(o: AddOptions, single: Boolean, torrent: Boolean): JSONObject {
         val opt = JSONObject().put("dir", DownloadsCore.cleanDir(o.dir))
+        if (torrent) opt.put("bt-tracker", TrackersCore.ariaList())
         if (o.paused) opt.put("pause", "true")
         if (o.maxSpeed > 0) opt.put("max-download-limit", o.maxSpeed.toString())
         if (o.seedRatio > 0) opt.put("seed-ratio", o.seedRatio.toString())
@@ -243,13 +244,15 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
     }
 
     private fun qbitAdd(link: String, o: AddOptions) {
-        val answer = TorrentClients.request("$QBT/torrents/add", TorrentClients.form("urls" to link, "savepath" to DownloadsCore.cleanDir(o.dir),
+        TorrentClients.qbitTrackers(QBT)
+        val answer = TorrentClients.request("$QBT/torrents/add", TorrentClients.form("urls" to TrackersCore.withTrackers(link), "savepath" to DownloadsCore.cleanDir(o.dir),
             "paused" to o.paused.toString(), "stopped" to o.paused.toString(), *(if (o.maxSpeed > 0) arrayOf("dlLimit" to o.maxSpeed.toString()) else emptyArray()),
             *(if (o.seedRatio > 0) arrayOf("ratioLimit" to o.seedRatio.toString()) else emptyArray())))
         if (answer.trim().startsWith("Fails", ignoreCase = true)) throw IOException("qBittorrent refused it")
     }
 
     private fun qbitUpload(name: String, bytes: ByteArray, o: AddOptions) {
+        TorrentClients.qbitTrackers(QBT)
         val boundary = "----aurel" + System.nanoTime()
         val c = URL("$QBT/torrents/add").openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 15000; c.requestMethod = "POST"; c.doOutput = true

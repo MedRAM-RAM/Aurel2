@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
 class MediaEngine(private val ctx: Context, private val paths: Paths, private val apps: Apps, private val alpine: Alpine) {
     private val cfg = Config(ctx)
     val stremio = Stremio(paths)
-    val organizer = Organizer(paths, cfg, stremio, ::mediaRoot)
+    private val folders = MediaFolders(ctx, cfg, apps, alpine)
+    val organizer = Organizer(paths, cfg, stremio, ::mediaRoot, ::downloadsDir)
     /** The download manager's engine calls (the Downloads screens run them off the UI thread). */
     val downloads by lazy { DownloadHub(apps, alpine, cfg) { File(host(it)) } }
     private val requestsFile = File(paths.root, "requests.json")
@@ -43,15 +44,19 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         work.shutdownNow()
     }
 
-    /** The host folder Alpine sees as /media: the shared "Media" library of Jellyfin and the torrent clients. */
-    fun mediaRoot(): File {
-        val app = apps.installed().firstOrNull { it.storageKey == "Media" } ?: apps.catalog.firstOrNull { it.storageKey == "Media" }
-        return app?.let { apps.libraryDir(it, cfg, alpine) } ?: File(alpine.root, "media")
-    }
+    /** The host folder Alpine sees as /media: the library (Movies, Shows) shared by Jellyfin and the torrent clients. */
+    fun mediaRoot(): File = folders.library()
+
+    /** The host folder Alpine sees as /media/Downloads: where torrents run until the organizer files them. */
+    fun downloadsDir(): File = folders.downloads()
 
     private fun host(guest: String): String {
-        val root = mediaRoot()
-        return if (guest.startsWith("/media/")) File(root, guest.removePrefix("/media/")).path else guest
+        val dl = "/media/${MediaFoldersCore.DOWNLOADS}"
+        return when {
+            guest == dl || guest.startsWith("$dl/") -> File(downloadsDir(), guest.removePrefix(dl).trimStart('/')).path
+            guest.startsWith("/media/") -> File(mediaRoot(), guest.removePrefix("/media/")).path
+            else -> guest
+        }
     }
 
     // --- requests -------------------------------------------------------------------------
@@ -145,13 +150,13 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         if (dryRun || result.imported.isEmpty()) return result
         // Requests whose files are all in the library are done.
         val root = mediaRoot()
-        val importedSources = result.plans.filter { it.destination in result.imported }.map { File(root, "Downloads/${it.source}").path }.toSet()
+        val importedSources = result.plans.filter { it.destination in result.imported }.map { File(downloadsDir(), it.source).path }.toSet()
         updateRequests { list ->
             for (req in list) {
                 if (req.optString("state") !in setOf("downloading", "downloaded")) continue
                 val mine = tracked.filter { it.value.requestId == req.getString("id") }.keys
                 if (mine.isEmpty() || mine.none { it in importedSources }) continue
-                val dests = result.plans.filter { File(root, "Downloads/${it.source}").path in mine && it.destination != null }.map { it.destination }
+                val dests = result.plans.filter { File(downloadsDir(), it.source).path in mine && it.destination != null }.map { it.destination }
                 req.put("state", "organized").put("updated", System.currentTimeMillis()).put("files", JSONArray(dests))
                 if (cfg.removeFinished) torrentFor(req, all)?.let { t ->
                     val client = clients[t.client] ?: return@let

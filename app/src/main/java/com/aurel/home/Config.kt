@@ -43,10 +43,20 @@ class Config(ctx: Context) {
         return (1..24).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
     }
 
-    /** How the organizer puts a finished download in the library: "link" (keeps seeding, no extra space when it can) or "move". */
+    /** How the organizer puts a finished download in the library: "move" (the default) or "link" (keeps seeding, no extra space when it can). */
     var organizeMethod: String
-        get() = prefs.getString("organize_method", "link")!!.takeIf { it in setOf("link", "move") } ?: "link"
+        get() = prefs.getString("organize_method", "move")!!.takeIf { it in setOf("link", "move") } ?: "move"
         set(v) = prefs.edit().putString("organize_method", v).apply()
+
+    /** Host folder where downloads run, or null for the default (see [MediaFolders]). */
+    var downloadsFolder: String?
+        get() = prefs.getString("downloads_folder", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("downloads_folder") else putString("downloads_folder", v) }.apply()
+
+    /** Host folder with Movies and Shows, where finished downloads are moved to, or null for the default. */
+    var libraryFolder: String?
+        get() = prefs.getString("library_folder", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("library_folder") else putString("library_folder", v) }.apply()
 
     /** Organize finished downloads on its own, every few minutes. */
     var organizeAuto: Boolean
