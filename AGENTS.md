@@ -17,8 +17,12 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
 - `MediaEngine` owns Discover (`discover/*`) and the library (`library/*`), the request list
   and the 10 s ticker that watches the torrent clients (`TorrentClients`: qBittorrent Web API on
   127.0.0.1:8081, aria2 JSON-RPC on 6800).
-- `Organizer` + `OrganizerCore` file downloads under `Movies` and `Shows` with Jellyfin names; every run
-  is journaled for undo; replaced files go to `.aurel-trash/<run>/` for 7 days.
+- Folders (`MediaFoldersCore`/`MediaDirs`, `MediaFolders`): four, each settable on its own: `Downloads/Movies`,
+  `Downloads/Shows`, `Movies`, `Shows` (default under `AurelMedia`); Alpine sees them under `/media` through proot binds.
+  A download's kind is decided before it starts (Discover: the title's type; Downloads tab: from the name).
+- `Organizer` + `OrganizerCore` file finished downloads into `Movies` and `Shows` with Jellyfin names, only after
+  qBittorrent rechecked every piece (`MediaEngine.verify`); copies are size-checked before the download is deleted.
+  Every run is journaled for undo; replaced files go to `.aurel-trash/<run>/` for 7 days.
 - `DownloadsCore` (links, states, rates, filters; pure) and `DownloadHub` (`MediaEngine.downloads`): the download manager
   over aria2 (one batched `system.multicall` per poll) and qBittorrent. Screens: `DownloadsActivity` (list, add, limits),
   `DownloadActivity` (one download). All hub calls block: run them off the UI thread.

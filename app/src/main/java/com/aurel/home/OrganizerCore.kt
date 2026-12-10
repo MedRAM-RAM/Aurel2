@@ -35,6 +35,8 @@ object OrganizerCore {
         val request: Identity? = null,
         /** Confirmed online (Cinemeta) for an untracked file. */
         val lookup: Identity? = null,
+        /** The kind of download folder it was found in ("movie" or "series"), decided before it downloaded; null for other downloads. */
+        val hint: String? = null,
     ) {
         val name get() = path.substringAfterLast('/')
         val dir get() = path.substringBeforeLast('/', "")
@@ -136,6 +138,8 @@ object OrganizerCore {
             return req.copy(season = season, episodes = episodes)
         }
         if (parsed.title.isEmpty()) return null
+        // Found among the shows but with no episode or season in its name: it waits for the user rather than becoming a movie.
+        if (c.hint == "series" && !parsed.isSeries) return Identity("series", parsed.title, parsed.year, null, null, emptyList())
         return if (parsed.isEpisode) Identity("series", parsed.title, parsed.year, null, parsed.season ?: 1, parsed.episodes)
         else if (parsed.isSeasonPack) Identity("series", parsed.title, parsed.year, null, parsed.season, emptyList())
         else Identity("movie", parsed.title, parsed.year)

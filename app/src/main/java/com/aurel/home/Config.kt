@@ -48,15 +48,19 @@ class Config(ctx: Context) {
         get() = prefs.getString("organize_method", "move")!!.takeIf { it in setOf("link", "move") } ?: "move"
         set(v) = prefs.edit().putString("organize_method", v).apply()
 
-    /** Host folder where downloads run, or null for the default (see [MediaFolders]). */
-    var downloadsFolder: String?
-        get() = prefs.getString("downloads_folder", null)
-        set(v) = prefs.edit().apply { if (v == null) remove("downloads_folder") else putString("downloads_folder", v) }.apply()
+    /** Host folder for other downloads (set by version 1.4.0), or null for AurelMedia/Downloads. */
+    val downloadsFolder: String? get() = prefs.getString("downloads_folder", null)
 
-    /** Host folder with Movies and Shows, where finished downloads are moved to, or null for the default. */
-    var libraryFolder: String?
-        get() = prefs.getString("library_folder", null)
-        set(v) = prefs.edit().apply { if (v == null) remove("library_folder") else putString("library_folder", v) }.apply()
+    /**
+     * A media folder the user picked ([MediaFolders.Kind] key: dl_movies, dl_shows, movies, shows), or null for its default.
+     * 1.4.0's single library folder still counts: its Movies and Shows.
+     */
+    fun mediaFolder(key: String): String? = prefs.getString("folder.$key", null)
+        ?: prefs.getString("library_folder", null)?.let { lib -> when (key) { "movies" -> "$lib/Movies"; "shows" -> "$lib/Shows"; else -> null } }
+
+    fun setMediaFolder(key: String, dir: String?) = prefs.edit().apply {
+        if (dir == null) remove("folder.$key") else putString("folder.$key", dir)
+    }.apply()
 
     /** Organize finished downloads on its own, every few minutes. */
     var organizeAuto: Boolean

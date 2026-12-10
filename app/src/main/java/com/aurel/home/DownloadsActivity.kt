@@ -320,7 +320,7 @@ class DownloadsActivity : MobileActivity() {
         var connections = pickedOptions.connections
         var paused = pickedOptions.paused
         val folders = DownloadsCore.FOLDERS
-        val folderNames = listOf(R.string.dl_folder_downloads, R.string.dl_folder_movies, R.string.dl_folder_series, R.string.dl_folder_files, R.string.dl_folder_music).map(::getString)
+        val folderNames = listOf(R.string.dl_folder_auto, R.string.dl_folder_movies, R.string.dl_folder_series, R.string.dl_folder_downloads, R.string.dl_folder_files, R.string.dl_folder_music).map(::getString)
         val group = design.group(s.body, null)
         val folderRow = design.listRow(Icon.Folder, getString(R.string.dl_folder), null, value = folderNames[folders.indexOf(dir).coerceAtLeast(0)].substringBefore(" ("))
         group.item(folderRow.view)

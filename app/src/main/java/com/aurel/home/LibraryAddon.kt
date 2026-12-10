@@ -12,7 +12,7 @@ import java.security.MessageDigest
  * straight from the phone. Titles with an IMDb id also get an "Aurel" stream on their usual Stremio
  * page. The address carries a secret key (http://<phone>:7070/<key>/manifest.json); wrong keys get 404.
  */
-class LibraryAddon(private val key: () -> String, private val mediaRoot: () -> File) {
+class LibraryAddon(private val key: () -> String, private val mediaDirs: () -> MediaDirs) {
     private var http: Http? = null
     @Volatile private var cache: Pair<Long, List<LibraryIndex.Item>>? = null
 
@@ -27,7 +27,7 @@ class LibraryAddon(private val key: () -> String, private val mediaRoot: () -> F
 
     private fun items(): List<LibraryIndex.Item> {
         cache?.takeIf { System.currentTimeMillis() - it.first < 60_000 }?.let { return it.second }
-        return LibraryIndex.scan(mediaRoot()).also { cache = System.currentTimeMillis() to it }
+        return LibraryIndex.scan(mediaDirs()).also { cache = System.currentTimeMillis() to it }
     }
 
     private fun handle(r: Request): Response {
@@ -97,14 +97,18 @@ object LibraryIndex {
         val videos: Map<String, File>,
     )
 
-    fun scan(root: File): List<Item> {
+    fun scan(root: File): List<Item> = scan(File(root, OrganizerCore.MOVIES), File(root, OrganizerCore.SHOWS))
+
+    fun scan(dirs: MediaDirs): List<Item> = scan(dirs.movies, dirs.shows)
+
+    fun scan(movies: File, shows: File): List<Item> {
         val out = mutableListOf<Item>()
-        File(root, OrganizerCore.MOVIES).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { d ->
+        movies.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { d ->
             val video = d.listFiles { f -> f.isFile && MediaNameCore.isVideo(f.name) && !f.name.startsWith(".") }?.maxByOrNull { it.length() } ?: return@forEach
             val (imdb, name, year) = OrganizerCore.readFolder(d.name)
             out += Item(imdb ?: localId("m", d.name), "movie", name, year, imdb, video.lastModified(), mapOf("" to video))
         }
-        File(root, OrganizerCore.SHOWS).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { d ->
+        shows.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.forEach { d ->
             val eps = LinkedHashMap<String, File>()
             d.walkTopDown().maxDepth(2).filter { it.isFile && MediaNameCore.isVideo(it.name) && !it.name.startsWith(".") }.forEach { f ->
                 val p = MediaNameCore.parse(f.name, f.parentFile?.name, f.parentFile?.parentFile?.name)
