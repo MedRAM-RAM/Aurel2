@@ -266,6 +266,7 @@ class OrganizerActivity : MobileActivity() {
             design.choose(getString(R.string.lib_method), listOf(getString(R.string.lib_method_link) to getString(R.string.lib_method_link_body), getString(R.string.lib_method_move) to getString(R.string.lib_method_move_body)),
                 methods.indexOf(cfg.organizeMethod)) { cfg.organizeMethod = methods[it]; drawSettings() }
         }.view)
+        g.item(design.switchRow(Icon.Bell, getString(R.string.lib_notices), getString(R.string.lib_notices_body), cfg.mediaNotices) { cfg.mediaNotices = it }.row.view)
         g.item(design.switchRow(Icon.Refresh, getString(R.string.lib_auto), getString(R.string.lib_auto_body), cfg.organizeAuto) { cfg.organizeAuto = it }.row.view)
         g.item(design.switchRow(Icon.Search, getString(R.string.lib_lookup), getString(R.string.lib_lookup_body), cfg.organizeLookup) { cfg.organizeLookup = it }.row.view)
         g.item(design.switchRow(Icon.Trash, getString(R.string.lib_remove_finished), getString(R.string.lib_remove_finished_body), cfg.removeFinished) { cfg.removeFinished = it }.row.view)

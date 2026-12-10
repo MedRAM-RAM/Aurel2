@@ -314,6 +314,31 @@
     <string name="lib_folder_cant">تعذّر إنشاء %1$s</string>
     <string name="lib_folder_clash">هذا المجلد مستخدم لغرض آخر، أو أن الأفلام والمسلسلات ستصبح داخل مجلد تحميل</string>
     <string name="lib_folder_set">يُستخدم الآن %1$s. لم تُنقل الملفات الموجودة.</string>
+    <string name="notice_channel">التنزيلات والمكتبة</string>
+    <string name="notice_downloaded">اكتمل التنزيل</string>
+    <plurals name="notice_filed">
+        <item quantity="zero">لم يُضف شيء إلى المكتبة (%1$d)</item>
+        <item quantity="one">أُضيف ملف واحد إلى المكتبة (%1$d)</item>
+        <item quantity="two">أُضيف ملفان إلى المكتبة (%1$d)</item>
+        <item quantity="few">أُضيفت %1$d ملفات إلى المكتبة</item>
+        <item quantity="many">أُضيف %1$d ملفاً إلى المكتبة</item>
+        <item quantity="other">أُضيف %1$d ملف إلى المكتبة</item>
+    </plurals>
+    <string name="notice_review">ملفات بانتظارك</string>
+    <plurals name="notice_review_body">
+        <item quantity="zero">%1$d ملف لم يُتعرّف عليه</item>
+        <item quantity="one">ملف واحد لم يُتعرّف عليه (%1$d): اضغط لتنظيمه</item>
+        <item quantity="two">ملفان لم يُتعرّف عليهما (%1$d): اضغط لتنظيمهما</item>
+        <item quantity="few">%1$d ملفات لم يُتعرّف عليها: اضغط لتنظيمها</item>
+        <item quantity="many">%1$d ملفاً لم يُتعرّف عليها: اضغط لتنظيمها</item>
+        <item quantity="other">%1$d ملف لم يُتعرّف عليها: اضغط لتنظيمها</item>
+    </plurals>
+    <string name="notice_space">المساحة توشك على النفاد</string>
+    <string name="notice_space_body">بقي %2$s فقط في %1$s. أُوقفت التنزيلات هناك مؤقتاً حتى تتوفر مساحة.</string>
+    <string name="notice_error">تعذّرت الإضافة إلى المكتبة</string>
+    <string name="notice_no_space">لا توجد مساحة كافية في %1$s: يلزم %2$s والمتاح %3$s</string>
+    <string name="lib_notices">الإشعارات</string>
+    <string name="lib_notices_body">عند اكتمال تنزيل أو وصوله إلى المكتبة أو حاجته إليك أو نفاد المساحة</string>
     <string name="lib_organizer">المنظّم</string>
     <string name="lib_method">طريقة وضع التنزيلات في المكتبة</string>
     <string name="lib_method_link">رابط صلب</string>

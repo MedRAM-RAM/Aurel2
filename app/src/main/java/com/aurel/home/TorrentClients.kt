@@ -20,6 +20,8 @@ interface TorrentClient {
     fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String = TorrentClients.SAVE_DIR): String
     /** Checks every piece of a finished torrent against its hashes again (qBittorrent); a no-op where pieces are checked as they arrive. */
     fun recheck(t: Torrent) {}
+    fun pause(t: Torrent)
+    fun resume(t: Torrent)
     fun list(): List<Torrent>
     /** Leaves only [fileIdx] selected once the torrent's metadata is in; true when done. */
     fun selectOnly(t: Torrent, fileIdx: Int): Boolean
@@ -143,6 +145,14 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
         return true
     }
 
+    override fun pause(t: Torrent) {
+        // qBittorrent 5 renamed pause to stop; older versions only know pause.
+        runCatching { TorrentClients.request("$base/torrents/stop", TorrentClients.form("hashes" to t.key)) }
+            .onFailure { TorrentClients.request("$base/torrents/pause", TorrentClients.form("hashes" to t.key)) }
+    }
+
+    override fun resume(t: Torrent) = start(t)
+
     override fun recheck(t: Torrent) {
         TorrentClients.request("$base/torrents/recheck", TorrentClients.form("hashes" to t.key))
     }
@@ -212,6 +222,9 @@ class Aria2(private val alpineRoot: File, private val url: String = "http://127.
                 o.optString("status"), total, speed, if (speed > 0) (total - done) / speed else -1, files, !metaOnly && total > 0)
         }
     }
+
+    override fun pause(t: Torrent) { call("aria2.forcePause", t.key) }
+    override fun resume(t: Torrent) { call("aria2.unpause", t.key) }
 
     /** aria2 selects files when the torrent is added ([add]'s select-file). */
     override fun selectOnly(t: Torrent, fileIdx: Int) = true

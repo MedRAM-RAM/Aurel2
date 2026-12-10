@@ -35,6 +35,15 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     private val verifiedFile = File(paths.root, "verified.json")
     private val verified: MutableSet<String> = runCatching { JSONArray(verifiedFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList()).let { java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply { addAll(it) } }
     private val rechecking = HashMap<String, Long>()
+    private val notices = MediaNotices(ctx, cfg)
+    /** Torrents seen ready at the last tick, so "complete" is notified once; null until the first tick. */
+    private var readySeen: Set<String>? = null
+    private var lastReview = -1
+    private var lastErrors = ""
+    /** Torrents Aurel paused because their drive was nearly full; resumed when there is room again. */
+    private val spaceFile = File(paths.root, "space-paused.json")
+    private val pausedForSpace: MutableSet<String> = runCatching { JSONArray(spaceFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList()).toMutableSet()
+    private var spaceNoticed = false
 
     fun start() {
         if (ticker != null) return
@@ -105,6 +114,40 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         if (changed) runCatching { verifiedFile.writeText(JSONArray(verified.toList()).toString()) }
     }
 
+    /** The free space where [f] is, or would be: the nearest folder that exists. */
+    private fun freeAt(f: File): Long {
+        var d: File? = f
+        while (d != null && !d.exists()) d = d.parentFile
+        return d?.usableSpace ?: Long.MAX_VALUE
+    }
+
+    private fun downloading(t: Torrent): Boolean {
+        val s = t.state.lowercase()
+        return !t.complete && !s.contains("paused") && !s.contains("stopped") && !s.contains("error") && s != "removed" && s != "complete" && !s.startsWith("checking")
+    }
+
+    /** Pauses downloads on a drive with under 1 GB free, and resumes them once it has 2 GB. */
+    private fun guardSpace(all: List<Torrent>, clients: List<TorrentClient>) {
+        val byId = clients.associateBy { it.id }
+        var changed = false
+        var low: Pair<String, Long>? = null
+        for (t in all) {
+            val k = "${t.client}:${t.key}"
+            val file = t.files.firstOrNull()?.path?.let { File(host(it)) } ?: continue
+            val free = freeAt(file)
+            if (free < (1L shl 30) && downloading(t) && k !in pausedForSpace) {
+                if (runCatching { byId[t.client]?.pause(t) }.isSuccess) { pausedForSpace += k; changed = true; low = file.parent.orEmpty() to free; organizer.log.add("Paused ${t.name}: only ${DownloadsCore.sizeText(free)} free") }
+            } else if (k in pausedForSpace && free > (2L shl 30)) {
+                if (runCatching { byId[t.client]?.resume(t) }.isSuccess) { pausedForSpace -= k; changed = true; organizer.log.add("Resumed ${t.name}: space is back") }
+            }
+        }
+        val present = all.map { "${it.client}:${it.key}" }.toSet()
+        if (pausedForSpace.retainAll(present)) changed = true
+        if (low != null && !spaceNoticed) { notices.lowSpace(low.first, DownloadsCore.sizeText(low.second)); spaceNoticed = true }
+        if (pausedForSpace.isEmpty()) spaceNoticed = false
+        if (changed) runCatching { spaceFile.writeText(JSONArray(pausedForSpace.toList()).toString()) }
+    }
+
     private fun torrentFor(req: JSONObject, list: List<Torrent> = snapshot): Torrent? {
         val hash = req.optString("infoHash").lowercase()
         return list.firstOrNull { it.client == req.optString("client") && ((hash.isNotEmpty() && it.infoHash?.lowercase() == hash) || it.key == req.optString("key")) }
@@ -124,6 +167,10 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         snapshot = all; clientStates = states
         val qbitListed = (0 until states.length()).any { states.getJSONObject(it).let { s -> s.optString("id") == "qbittorrent" && s.optBoolean("running") } }
         verify(all, clients, qbitListed)
+        val readyNow = all.filter(::ready).map { "${it.client}:${it.key}" }.toSet()
+        readySeen?.let { seen -> all.filter { "${it.client}:${it.key}" in readyNow && "${it.client}:${it.key}" !in seen }.forEach { notices.downloaded(it.name) } }
+        readySeen = readyNow
+        if (states.length() > 0) guardSpace(all, clients)
         var newlyComplete = false
         updateRequests { reqs ->
             for (req in reqs) {
@@ -171,6 +218,15 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             // Moving a file a client is seeding would break the torrent: take the torrent away first, keeping its files.
             val t = all.firstOrNull { t -> t.files.any { host(it.path) == file.path } } ?: return@run
             if (takenAway.add(t.client + t.key)) runCatching { clients[t.client]?.remove(t, deleteFiles = false) }
+        }
+        if (!dryRun) {
+            notices.filed(result.imported)
+            val errs = result.errors.joinToString("\n")
+            if (errs.isNotEmpty() && errs != lastErrors) notices.error(errs)
+            lastErrors = errs
+            val review = organizer.reviewCount()
+            if (lastReview >= 0 && review > lastReview) notices.review(review)
+            lastReview = review
         }
         if (dryRun || result.imported.isEmpty()) return result
         // Requests whose files are all in the library are done.
@@ -220,6 +276,12 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         val episode = body.optInt("episode", -1).takeIf { it >= 0 && !pack && type == "series" }
         val fileIdx = if (type == "series" && !pack) stream.fileIdx else stream.fileIdx?.takeIf { type == "movie" }
         // Decided before it downloads: a movie goes to Downloads/Movies, an episode or a season to Downloads/Shows.
+        val target = mediaDirs().let { if (type == "series") it.downloadsShows else it.downloadsMovies }
+        // One episode picked from a season pack: the pack's size says nothing about it.
+        val need = if (type == "series" && fileIdx != null) 0L else stream.sizeBytes ?: 0L
+        val free = freeAt(target)
+        if (need > 0 && free < need + (512L shl 20))
+            throw ApiError(507, ctx.getString(R.string.notice_no_space, target.path, DownloadsCore.sizeText(need), DownloadsCore.sizeText(free)))
         val key = client.add(link, hash, fileIdx, MediaFoldersCore.guestFor(if (type == "series") "series" else "movie"))
         val now = System.currentTimeMillis()
         val req = JSONObject().put("id", now.toString(36) + (hash?.take(6) ?: "")).put("type", type).put("imdb", body.optString("id").substringBefore(':'))
