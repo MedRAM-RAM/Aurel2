@@ -16,8 +16,10 @@ import java.net.URLEncoder
 interface TorrentClient {
     val id: String
     fun running(): Boolean
-    /** Adds a magnet or a link; [fileIdx] limits a multi-file torrent to that file. Returns the client's id for it. */
-    fun add(link: String, infoHash: String?, fileIdx: Int?): String
+    /** Adds a magnet or a link into [dir] (a guest path); [fileIdx] limits a multi-file torrent to that file. Returns the client's id for it. */
+    fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String = TorrentClients.SAVE_DIR): String
+    /** Checks every piece of a finished torrent against its hashes again (qBittorrent); a no-op where pieces are checked as they arrive. */
+    fun recheck(t: Torrent) {}
     fun list(): List<Torrent>
     /** Leaves only [fileIdx] selected once the torrent's metadata is in; true when done. */
     fun selectOnly(t: Torrent, fileIdx: Int): Boolean
@@ -98,10 +100,10 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
 
     override fun running() = runCatching { TorrentClients.request("$base/app/version", timeoutMs = 2000) }.isSuccess
 
-    override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
+    override fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String): String {
         TorrentClients.qbitTrackers(base)
         val answer = TorrentClients.request("$base/torrents/add", TorrentClients.form(
-            "urls" to TrackersCore.withTrackers(link), "savepath" to TorrentClients.SAVE_DIR, "category" to "aurel", "tags" to "aurel",
+            "urls" to TrackersCore.withTrackers(link), "savepath" to dir, "category" to "aurel", "tags" to "aurel",
             // A single episode from a season pack: stop before downloading anything, choose the file, then start.
             "paused" to (fileIdx != null).toString(), "stopped" to (fileIdx != null).toString(),
         ))
@@ -141,6 +143,10 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
         return true
     }
 
+    override fun recheck(t: Torrent) {
+        TorrentClients.request("$base/torrents/recheck", TorrentClients.form("hashes" to t.key))
+    }
+
     private fun start(t: Torrent) {
         // qBittorrent 5 renamed resume to start; older versions only know resume.
         runCatching { TorrentClients.request("$base/torrents/start", TorrentClients.form("hashes" to t.key)) }
@@ -176,8 +182,8 @@ class Aria2(private val alpineRoot: File, private val url: String = "http://127.
 
     override fun running() = runCatching { call("aria2.getVersion") }.isSuccess
 
-    override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
-        val options = JSONObject().put("dir", TorrentClients.SAVE_DIR).put("bt-tracker", TrackersCore.ariaList())
+    override fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String): String {
+        val options = JSONObject().put("dir", dir).put("bt-tracker", TrackersCore.ariaList())
         if (fileIdx != null) options.put("select-file", (fileIdx + 1).toString())
         return call("aria2.addUri", JSONArray().put(link), options) as String
     }

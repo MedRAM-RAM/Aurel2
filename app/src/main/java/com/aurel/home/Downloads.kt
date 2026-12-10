@@ -184,8 +184,8 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         return when (choice) { "aria2" -> if (a) "aria2" else if (q) "qbittorrent" else null; "qbittorrent" -> if (q) "qbittorrent" else if (a) "aria2" else null; else -> if (q) "qbittorrent" else if (a) "aria2" else null }
     }
 
-    private fun ariaOptions(o: AddOptions, single: Boolean, torrent: Boolean): JSONObject {
-        val opt = JSONObject().put("dir", DownloadsCore.cleanDir(o.dir))
+    private fun ariaOptions(o: AddOptions, single: Boolean, torrent: Boolean, name: String): JSONObject {
+        val opt = JSONObject().put("dir", DownloadsCore.dirFor(o.dir, name, torrent))
         if (torrent) opt.put("bt-tracker", TrackersCore.ariaList())
         if (o.paused) opt.put("pause", "true")
         if (o.maxSpeed > 0) opt.put("max-download-limit", o.maxSpeed.toString())
@@ -213,11 +213,11 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
                 val torrent = DownloadsCore.isTorrentLike(l.type)
                 if (torrent) {
                     val client = torrentClient() ?: throw IOException("Install aria2 or qBittorrent first")
-                    if (client == "aria2") aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, true))
+                    if (client == "aria2") aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, true, DownloadsCore.displayName(l.link)))
                     else qbitAdd(l.link, o)
                 } else {
                     if (!installed("aria2")) throw IOException("Direct downloads need aria2: install it first")
-                    aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, false))
+                    aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, false, o.out.ifBlank { DownloadsCore.displayName(l.link) }))
                 }
                 added++
             } catch (e: Exception) {
@@ -233,11 +233,11 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         return try {
             if (lower.endsWith(".torrent")) {
                 val client = torrentClient() ?: throw IOException("Install aria2 or qBittorrent first")
-                if (client == "aria2") aria.call("aria2.addTorrent", Base64.encodeToString(bytes, Base64.NO_WRAP), JSONArray(), ariaOptions(o, false, true))
+                if (client == "aria2") aria.call("aria2.addTorrent", Base64.encodeToString(bytes, Base64.NO_WRAP), JSONArray(), ariaOptions(o, false, true, name.removeSuffix(".torrent")))
                 else qbitUpload(name, bytes, o)
             } else if (lower.endsWith(".metalink") || lower.endsWith(".meta4")) {
                 if (!installed("aria2")) throw IOException("Direct downloads need aria2: install it first")
-                aria.call("aria2.addMetalink", Base64.encodeToString(bytes, Base64.NO_WRAP), ariaOptions(o, false, false))
+                aria.call("aria2.addMetalink", Base64.encodeToString(bytes, Base64.NO_WRAP), ariaOptions(o, false, false, name))
             } else throw IOException("Not a .torrent or .metalink file")
             AddResult(1, emptyList())
         } catch (e: Exception) { AddResult(0, listOf("$name: ${e.message ?: e.javaClass.simpleName}")) }
@@ -245,7 +245,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
 
     private fun qbitAdd(link: String, o: AddOptions) {
         TorrentClients.qbitTrackers(QBT)
-        val answer = TorrentClients.request("$QBT/torrents/add", TorrentClients.form("urls" to TrackersCore.withTrackers(link), "savepath" to DownloadsCore.cleanDir(o.dir),
+        val answer = TorrentClients.request("$QBT/torrents/add", TorrentClients.form("urls" to TrackersCore.withTrackers(link), "savepath" to DownloadsCore.dirFor(o.dir, DownloadsCore.displayName(link), true),
             "paused" to o.paused.toString(), "stopped" to o.paused.toString(), *(if (o.maxSpeed > 0) arrayOf("dlLimit" to o.maxSpeed.toString()) else emptyArray()),
             *(if (o.seedRatio > 0) arrayOf("ratioLimit" to o.seedRatio.toString()) else emptyArray())))
         if (answer.trim().startsWith("Fails", ignoreCase = true)) throw IOException("qBittorrent refused it")
@@ -261,7 +261,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         try {
             c.outputStream.use { out ->
                 fun field(k: String, v: String) = out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n".toByteArray())
-                field("savepath", DownloadsCore.cleanDir(o.dir)); field("paused", o.paused.toString()); field("stopped", o.paused.toString())
+                field("savepath", DownloadsCore.dirFor(o.dir, name.removeSuffix(".torrent"), true)); field("paused", o.paused.toString()); field("stopped", o.paused.toString())
                 out.write("--$boundary\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"${name.replace('"', '_')}\"\r\nContent-Type: application/x-bittorrent\r\n\r\n".toByteArray())
                 out.write(bytes); out.write("\r\n--$boundary--\r\n".toByteArray())
             }

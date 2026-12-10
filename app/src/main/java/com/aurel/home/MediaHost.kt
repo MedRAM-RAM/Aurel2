@@ -13,7 +13,7 @@ class MediaHost(private val ctx: Context) {
     private val cfg = Config(ctx)
     private val paths = Paths(ctx)
     val engine = MediaEngine(ctx, paths, Apps(ctx, paths), Alpine(ctx, paths))
-    private val libraryAddon = LibraryAddon({ cfg.libraryAddonKey }, engine::mediaRoot)
+    private val libraryAddon = LibraryAddon({ cfg.libraryAddonKey }, engine::mediaDirs)
 
     fun start() {
         instance = this
@@ -49,8 +49,8 @@ class MediaHost(private val ctx: Context) {
             offline ?: Paths(ctx).let { paths -> MediaEngine(ctx.applicationContext, paths, Apps(ctx, paths), Alpine(ctx, paths)).also { offline = it } }
         }
 
-        /** The media folder (Movies, Shows). */
-        fun root(ctx: Context): java.io.File = engine(ctx).mediaRoot()
+        /** The media folders (Movies, Shows and their downloads). */
+        fun dirs(ctx: Context): MediaDirs = engine(ctx).mediaDirs()
 
         /**
          * One call of the engine's API from a screen: [method] and [path] like "GET" "discover/search",

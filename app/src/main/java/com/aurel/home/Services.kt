@@ -55,7 +55,7 @@ object Services {
             val apps = Apps(ctx, p)
             val media = MediaFolders(ctx, c, apps, alpine)
             for (app in apps.installed().filterNot { c.isDisabled(it.id) }) {
-                val dir = app.storagePath?.let { if (app.storageKey == "Media") media.library().path else c.storageDir(app) }
+                val dir = app.storagePath?.let { if (app.storageKey == "Media") media.dirs().base.path else c.storageDir(app) }
                 if (app.services.isEmpty()) {
                     val binds = if (app.storageKey == "Media") media.binds() else if (dir != null) listOf(dir to app.storagePath!!) else emptyList()
                     add(Spec(app.id, waitFor(dir, alpine.command(app.run, app.env, binds)), procEnv))

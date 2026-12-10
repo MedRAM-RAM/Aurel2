@@ -41,8 +41,8 @@ class OrganizerActivity : MobileActivity() {
         if (savedInstanceState == null) design.enter(page)
     }
 
-    // A folder picked before file access was granted: (is the library, the folder), applied once it is.
-    private var pendingFolder: Pair<Boolean, File>? = null
+    // A folder picked before file access was granted, applied once it is.
+    private var pendingFolder: Pair<MediaFolders.Kind, File>? = null
     private val folders by lazy { val p = Paths(this); MediaFolders(this, cfg, Apps(this, p), Alpine(this, p)) }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -50,10 +50,10 @@ class OrganizerActivity : MobileActivity() {
     }
 
     private fun applyPendingFolder() {
-        val (library, dir) = pendingFolder ?: return
+        val (k, dir) = pendingFolder ?: return
         if (!Storage.hasAccess(this)) return
         pendingFolder = null
-        setFolder(library, dir)
+        setFolder(k, dir)
     }
 
     override fun onResumeUnlocked() { applyPendingFolder(); drawSettings(); drawAddon(); ui.removeCallbacks(tick); ui.post(tick) }
@@ -259,9 +259,8 @@ class OrganizerActivity : MobileActivity() {
 
     private fun drawSettings() {
         settings.removeAllViews()
+        drawFolders()
         val g = design.group(settings, getString(R.string.lib_organizer))
-        g.item(folderRow(false))
-        g.item(folderRow(true))
         val methods = listOf("link", "move")
         g.item(design.listRow(Icon.Link, getString(R.string.lib_method), null, value = getString(if (cfg.organizeMethod == "move") R.string.lib_method_move else R.string.lib_method_link)) {
             design.choose(getString(R.string.lib_method), listOf(getString(R.string.lib_method_link) to getString(R.string.lib_method_link_body), getString(R.string.lib_method_move) to getString(R.string.lib_method_move_body)),
@@ -283,37 +282,47 @@ class OrganizerActivity : MobileActivity() {
         }.view)
     }
 
-    private fun folderRow(library: Boolean) = design.listRow(Icon.Folder,
-        getString(if (library) R.string.lib_folder_library else R.string.lib_folder_downloads),
-        getString(if (library) R.string.lib_folder_library_body else R.string.lib_folder_downloads_body),
-        value = (if (library) folders.library() else folders.downloads()).path) { chooseFolder(library) }.view
+    private fun folderTitle(k: MediaFolders.Kind) = getString(when (k) {
+        MediaFolders.Kind.DL_MOVIES -> R.string.lib_folder_dl_movies; MediaFolders.Kind.DL_SHOWS -> R.string.lib_folder_dl_shows
+        MediaFolders.Kind.MOVIES -> R.string.lib_folder_movies; MediaFolders.Kind.SHOWS -> R.string.lib_folder_shows
+    })
 
-    private fun chooseFolder(library: Boolean) {
-        val name = if (library) MediaFoldersCore.LIBRARY else MediaFoldersCore.DOWNLOADS
-        val volumes = Storage.volumes(this)
-        val def = if (library) MediaFoldersCore.defaultLibrary(folders.base()) else MediaFoldersCore.defaultDownloads(folders.base())
-        val dirs = listOf(def) + volumes.map { v -> if (v.appDirOnly) File(v.appDir, "${MediaFoldersCore.BASE}/$name") else MediaFoldersCore.onVolume(v.root, name) }
-        val options = listOf(getString(R.string.lib_folder_default) to def.path) + volumes.mapIndexed { i, v ->
-            v.label to dirs[i + 1].path + " · " + sizeText(v.free) + if (v.appDirOnly) " · " + getString(R.string.lib_folder_app_only) else ""
-        }
-        val current = (if (library) folders.library() else folders.downloads()).path
-        design.choose(getString(if (library) R.string.lib_folder_library else R.string.lib_folder_downloads), options, dirs.indexOfFirst { it.path == current },
-            getString(R.string.lib_folder_note)) { i ->
-            val dir = dirs[i]
-            val needs = getExternalFilesDirs(null).filterNotNull().none { dir.path.startsWith(it.path) }
-            if (!needs || Storage.hasAccess(this)) setFolder(library, dir)
-            else { pendingFolder = library to dir; design.snackbar(getString(R.string.lib_folder_access, dir.path), long = true); Storage.requestAccess(this) }
+    private fun drawFolders() {
+        val g = design.group(settings, getString(R.string.lib_folders), getString(R.string.lib_folders_body))
+        for (k in MediaFolders.Kind.values()) {
+            val icon = if (k == MediaFolders.Kind.DL_MOVIES || k == MediaFolders.Kind.DL_SHOWS) Icon.Download else Icon.Folder
+            g.item(design.listRow(icon, folderTitle(k), folders.current(k).path) { chooseFolder(k) }.view)
         }
     }
 
-    private fun setFolder(library: Boolean, dir: File) {
-        if (!dir.isDirectory && !dir.mkdirs()) { design.snackbar(getString(R.string.lib_folder_cant, dir.path), long = true); return }
-        val other = if (library) folders.downloads() else folders.library()
-        val clash = if (library) MediaFoldersCore.conflict(other, dir) else MediaFoldersCore.conflict(dir, other)
-        if (clash != null) { design.snackbar(getString(R.string.lib_folder_clash), long = true); return }
-        if (library) cfg.libraryFolder = dir.path else cfg.downloadsFolder = dir.path
+    private fun chooseFolder(k: MediaFolders.Kind) {
+        val volumes = Storage.volumes(this)
+        val def = folders.default(k)
+        val dirs = listOf(def) + volumes.map { v -> if (v.appDirOnly) File(v.appDir, "${MediaFoldersCore.BASE}/${k.sub}") else MediaFoldersCore.onVolume(v.root, k.sub) }
+        val options = listOf(getString(R.string.lib_folder_default) to def.path) + volumes.mapIndexed { i, v ->
+            v.label to dirs[i + 1].path + " · " + sizeText(v.free) + if (v.appDirOnly) " · " + getString(R.string.lib_folder_app_only) else ""
+        }
+        val current = folders.current(k).path
+        design.choose(folderTitle(k), options, dirs.indexOfFirst { it.path == current }, getString(R.string.lib_folder_note)) { i ->
+            val dir = dirs[i]
+            val needs = getExternalFilesDirs(null).filterNotNull().none { dir.path.startsWith(it.path) }
+            if (!needs || Storage.hasAccess(this)) setFolder(k, if (i == 0) null else dir)
+            else { pendingFolder = k to dir; design.snackbar(getString(R.string.lib_folder_access, dir.path), long = true); Storage.requestAccess(this) }
+        }
+    }
+
+    /** [dir] null: back to the default. */
+    private fun setFolder(k: MediaFolders.Kind, dir: File?) {
+        val target = dir ?: folders.default(k)
+        if (!target.isDirectory && !target.mkdirs()) { design.snackbar(getString(R.string.lib_folder_cant, target.path), long = true); return }
+        val before = cfg.mediaFolder(k.key)
+        cfg.setMediaFolder(k.key, dir?.path)
+        if (folders.dirs().conflict() != null) {
+            cfg.setMediaFolder(k.key, before)
+            design.snackbar(getString(R.string.lib_folder_clash), long = true); return
+        }
         if (ServerService.running) ServerService.restart(this)
-        design.snackbar(getString(R.string.lib_folder_set, dir.path), long = true)
+        design.snackbar(getString(R.string.lib_folder_set, target.path), long = true)
         drawSettings()
     }
 

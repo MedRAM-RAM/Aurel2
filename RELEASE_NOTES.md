@@ -1,6 +1,7 @@
-What's new in 1.4.0
+What's new in 1.5.0
 
-- Choose where files go: a Downloads folder (where torrents run) and a Movies and shows folder (افلام ومسلسلات). Both are under Settings > Library and downloads and can be on internal storage, an SD card or a USB drive.
-- Default: AurelMedia/Downloads and AurelMedia/افلام ومسلسلات. Existing installs keep their current folders until you change them.
-- Finished downloads are now moved into the library by default (Movies and Shows, Jellyfin names); the torrent is removed from its client first. Hard links stay available.
-- More trackers: every torrent gets a list of 26 public trackers on top of its own, in aria2 and qBittorrent, for faster peer discovery.
+- Four separate folders, each one changeable under Settings > Library and downloads > Folders: Movies downloading, Shows downloading, Movies, Shows. Default: AurelMedia/Downloads/Movies, AurelMedia/Downloads/Shows, AurelMedia/Movies, AurelMedia/Shows (English names).
+- Every download is marked as a movie or a show before it starts: from Discover by the title's type, from the Downloads tab by its name (the "Automatic" folder, the new default). It downloads straight into its own folder.
+- Once complete, qBittorrent checks every piece again; only then is it moved into Movies ("Name (Year)/Name (Year).mkv") or Shows ("Show/Season 01/Show S01E01.mkv"). A torrent that fails the check downloads the missing pieces again.
+- Moves to another drive are copied, size-checked, and only then is the download deleted. A file found among the shows with no episode number waits for review instead of becoming a movie.
+- The library in 1.4.0's AurelMedia/افلام ومسلسلات moves up into AurelMedia/Movies and AurelMedia/Shows on its own.

@@ -20,7 +20,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     private val cfg = Config(ctx)
     val stremio = Stremio(paths)
     private val folders = MediaFolders(ctx, cfg, apps, alpine)
-    val organizer = Organizer(paths, cfg, stremio, ::mediaRoot, ::downloadsDir)
+    val organizer = Organizer(paths, cfg, stremio, ::mediaDirs)
     /** The download manager's engine calls (the Downloads screens run them off the UI thread). */
     val downloads by lazy { DownloadHub(apps, alpine, cfg) { File(host(it)) } }
     private val requestsFile = File(paths.root, "requests.json")
@@ -31,6 +31,10 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     @Volatile private var clientStates: JSONArray = JSONArray()
     @Volatile private var lastAuto = 0L
     @Volatile private var organizePending = false
+    /** qBittorrent torrents whose pieces were all checked again after finishing ("client:key"); only these are filed. */
+    private val verifiedFile = File(paths.root, "verified.json")
+    private val verified: MutableSet<String> = runCatching { JSONArray(verifiedFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList()).let { java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply { addAll(it) } }
+    private val rechecking = HashMap<String, Long>()
 
     fun start() {
         if (ticker != null) return
@@ -44,20 +48,10 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         work.shutdownNow()
     }
 
-    /** The host folder Alpine sees as /media: the library (Movies, Shows) shared by Jellyfin and the torrent clients. */
-    fun mediaRoot(): File = folders.library()
+    /** The media folders: Downloads/Movies and Downloads/Shows while torrents run, Movies and Shows once filed (see [MediaDirs]). */
+    fun mediaDirs(): MediaDirs = folders.dirs()
 
-    /** The host folder Alpine sees as /media/Downloads: where torrents run until the organizer files them. */
-    fun downloadsDir(): File = folders.downloads()
-
-    private fun host(guest: String): String {
-        val dl = "/media/${MediaFoldersCore.DOWNLOADS}"
-        return when {
-            guest == dl || guest.startsWith("$dl/") -> File(downloadsDir(), guest.removePrefix(dl).trimStart('/')).path
-            guest.startsWith("/media/") -> File(mediaRoot(), guest.removePrefix("/media/")).path
-            else -> guest
-        }
-    }
+    private fun host(guest: String): String = mediaDirs().hostPath(guest)
 
     // --- requests -------------------------------------------------------------------------
 
@@ -82,6 +76,35 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         req.optInt("season", -1).takeIf { it >= 0 }, req.optInt("episode", -1).takeIf { it >= 0 }?.let { listOf(it) }.orEmpty(),
     )
 
+    /** Finished and, for qBittorrent, checked again piece by piece. aria2 checks each piece's hash as it arrives. */
+    private fun ready(t: Torrent) = t.complete && (t.client != "qbittorrent" || "${t.client}:${t.key}" in verified)
+
+    /** Asks qBittorrent to recheck each newly finished torrent once; a torrent that fails the check downloads the missing pieces again. */
+    private fun verify(all: List<Torrent>, clients: List<TorrentClient>, qbitListed: Boolean) {
+        val now = System.currentTimeMillis()
+        var changed = false
+        for (t in all) {
+            if (t.client != "qbittorrent") continue
+            val k = "${t.client}:${t.key}"
+            if (k in verified) continue
+            val checking = t.state.startsWith("checking")
+            val asked = rechecking[k]
+            if (!t.complete) {
+                if (asked != null && !checking && now - asked > 20_000) { rechecking.remove(k); organizer.log.add("Check found missing pieces in ${t.name}: downloading them again") }
+                continue
+            }
+            if (asked == null) {
+                val c = clients.firstOrNull { it.id == t.client } ?: continue
+                if (runCatching { c.recheck(t) }.isSuccess) { rechecking[k] = now; organizer.log.add("Checking ${t.name}") }
+                continue
+            }
+            if (!checking && now - asked > 20_000) { verified += k; rechecking.remove(k); changed = true; organizer.log.add("Checked ${t.name}: complete") }
+        }
+        // Forget torrents qBittorrent no longer has.
+        if (qbitListed) { val keys = all.filter { it.client == "qbittorrent" }.map { "${it.client}:${it.key}" }.toSet(); if (verified.retainAll(keys)) changed = true }
+        if (changed) runCatching { verifiedFile.writeText(JSONArray(verified.toList()).toString()) }
+    }
+
     private fun torrentFor(req: JSONObject, list: List<Torrent> = snapshot): Torrent? {
         val hash = req.optString("infoHash").lowercase()
         return list.firstOrNull { it.client == req.optString("client") && ((hash.isNotEmpty() && it.infoHash?.lowercase() == hash) || it.key == req.optString("key")) }
@@ -99,6 +122,8 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             list.getOrNull()?.let { all += it }
         }
         snapshot = all; clientStates = states
+        val qbitListed = (0 until states.length()).any { states.getJSONObject(it).let { s -> s.optString("id") == "qbittorrent" && s.optBoolean("running") } }
+        verify(all, clients, qbitListed)
         var newlyComplete = false
         updateRequests { reqs ->
             for (req in reqs) {
@@ -110,7 +135,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                     if (client != null && runCatching { client.selectOnly(t, req.getInt("fileIdx")) }.getOrDefault(false)) req.put("selected", true)
                 }
                 if (req.optString("key").isEmpty()) req.put("key", t.key)
-                if (state == "downloading" && t.complete) {
+                if (state == "downloading" && ready(t)) {
                     req.put("state", "downloaded").put("updated", System.currentTimeMillis()); newlyComplete = true
                 }
             }
@@ -128,9 +153,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         val clients = TorrentClients.all(apps, alpine).associateBy { it.id }
         val busy = HashSet<String>()
         for (t in all) {
-            if (!t.complete) {
+            if (!ready(t)) {
                 t.files.forEach { busy += host(it.path) }
-                if (!t.hasMetadata && t.name.isNotEmpty()) busy += host("${TorrentClients.SAVE_DIR}/${t.name}")
+                if (!t.hasMetadata && t.name.isNotEmpty()) for (g in listOf(MediaFoldersCore.GUEST_DL_MOVIES, MediaFoldersCore.GUEST_DL_SHOWS, MediaFoldersCore.GUEST_DOWNLOADS)) busy += host("$g/${t.name}")
             } else t.files.filter { !it.selected }.forEach { busy += host(it.path) }
         }
         val reqs = loadRequests()
@@ -138,7 +163,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         for (req in reqs) {
             if (req.optString("state") !in setOf("downloading", "downloaded")) continue
             val t = torrentFor(req, all) ?: continue
-            if (!t.complete) continue
+            if (!ready(t)) continue
             for (f in t.files.filter { it.selected }) tracked[host(f.path)] = Organizer.Tracked(identity(req), req.getString("id"))
         }
         val takenAway = HashSet<String>()
@@ -149,14 +174,14 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         }
         if (dryRun || result.imported.isEmpty()) return result
         // Requests whose files are all in the library are done.
-        val root = mediaRoot()
-        val importedSources = result.plans.filter { it.destination in result.imported }.map { File(downloadsDir(), it.source).path }.toSet()
+        val dirs = mediaDirs()
+        val importedSources = result.bySource.keys
         updateRequests { list ->
             for (req in list) {
                 if (req.optString("state") !in setOf("downloading", "downloaded")) continue
                 val mine = tracked.filter { it.value.requestId == req.getString("id") }.keys
                 if (mine.isEmpty() || mine.none { it in importedSources }) continue
-                val dests = result.plans.filter { File(downloadsDir(), it.source).path in mine && it.destination != null }.map { it.destination }
+                val dests = mine.mapNotNull { result.bySource[it] }
                 req.put("state", "organized").put("updated", System.currentTimeMillis()).put("files", JSONArray(dests))
                 if (cfg.removeFinished) torrentFor(req, all)?.let { t ->
                     val client = clients[t.client] ?: return@let
@@ -172,7 +197,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                 val id = p.identity ?: continue
                 val imdb = id.imdb ?: continue
                 val videoId = if (id.series) StremioCore.videoId(imdb, id.season, id.episodes.firstOrNull()) else imdb
-                runCatching { organizer.fetchSubtitles(File(root, p.destination!!), id.type, videoId) }
+                runCatching { organizer.fetchSubtitles(dirs.lib(p.destination!!), id.type, videoId) }
             }
         }
         return result
@@ -194,7 +219,8 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         val type = body.optString("type")
         val episode = body.optInt("episode", -1).takeIf { it >= 0 && !pack && type == "series" }
         val fileIdx = if (type == "series" && !pack) stream.fileIdx else stream.fileIdx?.takeIf { type == "movie" }
-        val key = client.add(link, hash, fileIdx)
+        // Decided before it downloads: a movie goes to Downloads/Movies, an episode or a season to Downloads/Shows.
+        val key = client.add(link, hash, fileIdx, MediaFoldersCore.guestFor(if (type == "series") "series" else "movie"))
         val now = System.currentTimeMillis()
         val req = JSONObject().put("id", now.toString(36) + (hash?.take(6) ?: "")).put("type", type).put("imdb", body.optString("id").substringBefore(':'))
             .put("name", body.optString("name")).put("year", body.optInt("year", 0)).put("poster", body.optString("poster"))
@@ -344,8 +370,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
 
     /** What of a title is already in the library: the movie, or the episodes per season. */
     private fun inLibrary(m: StremioCore.Meta): JSONObject {
-        val root = mediaRoot()
-        val top = File(root, if (m.type == "series") OrganizerCore.SHOWS else OrganizerCore.MOVIES)
+        val top = mediaDirs().libTop(if (m.type == "series") OrganizerCore.SHOWS else OrganizerCore.MOVIES)
         val folder = top.listFiles()?.firstOrNull { OrganizerCore.readFolder(it.name).first == m.id }
             ?: top.listFiles()?.firstOrNull { f -> OrganizerCore.readFolder(f.name).let { (imdb, t, y) -> imdb == null && MediaNameCore.normalize(t) == MediaNameCore.normalize(m.name) && (y == null || m.year == null || y == m.year) } }
             ?: return JSONObject().put("present", false)
