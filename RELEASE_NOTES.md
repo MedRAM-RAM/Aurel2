@@ -1,8 +1,6 @@
-What's new in 1.3.0
+What's new in 1.4.0
 
-- New Downloads tab: a full download manager for torrents and ordinary files. Add links (http, https, ftp, sftp, magnet, .torrent, .metalink, a bare info hash) or pick a .torrent file; choose the folder, connections per server, a speed limit, a login, referer, cookie or extra headers.
-- Live list with progress, speed, time left and state; filter (all, active, paused, done, failed), search and sort; pause, resume, start now, retry, remove with or without the files, and a queue you can reorder.
-- A page per download: numbers, folder, per-download speed limit, the files of a torrent (download only the ones you pick), trackers and sources.
-- Global speed limits, downloads at the same time, pause all, resume all, clear finished, and "File into the library".
-- aria2 is the engine for direct files and torrents (several connections per file, resumes after a restart); qBittorrent still works. Magnet links and .torrent files opened from the browser or a file manager arrive in the Downloads tab. The Overview shows a line while something downloads.
-- The organizer reads release names much better: tested against about 1,000 real names from the Sonarr and GuessIt test suites (anime fansub names, daily shows, multi-episode files, 103/1013 numbering, languages, editions, CD1/CD2 parts, scene abbreviations in a named folder, shows named only by their season folder). Movies split over discs are filed as "- part1", "- part2".
+- Choose where files go: a Downloads folder (where torrents run) and a Movies and shows folder (افلام ومسلسلات). Both are under Settings > Library and downloads and can be on internal storage, an SD card or a USB drive.
+- Default: AurelMedia/Downloads and AurelMedia/افلام ومسلسلات. Existing installs keep their current folders until you change them.
+- Finished downloads are now moved into the library by default (Movies and Shows, Jellyfin names); the torrent is removed from its client first. Hard links stay available.
+- More trackers: every torrent gets a list of 26 public trackers on top of its own, in aria2 and qBittorrent, for faster peer discovery.

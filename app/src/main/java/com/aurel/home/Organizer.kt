@@ -19,6 +19,7 @@ class Organizer(
     private val cfg: Config,
     private val stremio: Stremio,
     private val mediaRoot: () -> File,
+    private val downloadsDir: () -> File,
 ) {
     private val stateFile = File(paths.root, "organizer.json")
     private val lock = Any()
@@ -83,7 +84,7 @@ class Organizer(
 
     private fun runLocked(dryRun: Boolean, busy: Set<String>, tracked: Map<String, Tracked>, beforeMove: (File) -> Unit): Result {
         val root = mediaRoot()
-        val downloads = File(root, "Downloads")
+        val downloads = downloadsDir()
         val state = load()
         val done = state.obj("done")
         val qualities = state.obj("quality")
@@ -300,14 +301,14 @@ class Organizer(
         val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: throw IllegalArgumentException("That file is no longer waiting")
         val entry = review.getJSONObject(idx)
         val root = mediaRoot()
-        val f = File(File(root, "Downloads"), entry.getString("path"))
+        val downloads = downloadsDir()
+        val f = File(downloads, entry.getString("path"))
         if (!f.isFile) { review.remove(idx); save(state); throw IllegalArgumentException("The file is gone") }
         val qualities = state.obj("quality")
         val plan = OrganizerCore.planManual(OrganizerCore.Candidate(entry.getString("path"), f.length()), identity, DiskLibrary(root, qualities), replace)
         if (plan.action !in setOf(Action.IMPORT, Action.UPGRADE)) throw IllegalArgumentException(plan.reason)
         val runId = System.currentTimeMillis().toString(36)
         val subs = mutableListOf<File>(); walk(f.parentFile!!, mutableListOf(), subs)
-        val downloads = File(root, "Downloads")
         val item = place(f, plan, root, runId, subs.associateBy { it.path.removePrefix(downloads.path).trimStart('/') }, entry.getString("path"), 1, beforeMove)
         qualities.put(plan.destination, plan.quality.score)
         state.obj("done").put("${entry.getString("path")}|${f.length()}", plan.destination)

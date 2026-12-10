@@ -301,6 +301,17 @@
     <string name="lib_undone_count">أُعيد %1$d ملفات</string>
     <string name="lib_checking">جارٍ الفحص…</string>
     <string name="lib_preview_none">لا شيء لتنظيمه الآن.</string>
+    <string name="lib_folder_downloads">مجلد التنزيلات</string>
+    <string name="lib_folder_downloads_body">حيث تُحفظ التورنتات أثناء تنزيلها</string>
+    <string name="lib_folder_library">مجلد الأفلام والمسلسلات</string>
+    <string name="lib_folder_library_body">تُنقل التنزيلات المكتملة إلى هنا، داخل Movies وShows</string>
+    <string name="lib_folder_default">الافتراضي (AurelMedia)</string>
+    <string name="lib_folder_app_only">يُحذف إذا أُزيل Aurel</string>
+    <string name="lib_folder_note">لا تُنقل الملفات الموجودة. يجب أن يكون المجلدان مختلفين، ولا يجوز أن تكون المكتبة داخل التنزيلات.</string>
+    <string name="lib_folder_access">اسمح بالوصول إلى الملفات ليستخدم Aurel المجلد %1$s</string>
+    <string name="lib_folder_cant">تعذّر إنشاء %1$s</string>
+    <string name="lib_folder_clash">يلزم مجلدان مختلفان للمكتبة والتنزيلات، ولا يجوز أن تكون المكتبة داخل التنزيلات</string>
+    <string name="lib_folder_set">يُستخدم الآن %1$s. لم تُنقل الملفات الموجودة.</string>
     <string name="lib_organizer">المنظّم</string>
     <string name="lib_method">طريقة وضع التنزيلات في المكتبة</string>
     <string name="lib_method_link">رابط صلب</string>

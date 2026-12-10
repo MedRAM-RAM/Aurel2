@@ -85,6 +85,11 @@ object TorrentClients {
         } finally { c.disconnect() }
     }
 
+    /** Asks qBittorrent to add the default trackers to every torrent (also those added from .torrent files). Best effort. */
+    internal fun qbitTrackers(base: String) {
+        runCatching { request("$base/app/setPreferences", form("json" to JSONObject().put("add_trackers_enabled", true).put("add_trackers", TrackersCore.qbitList()).toString())) }
+    }
+
     internal fun form(vararg pairs: Pair<String, String>) = pairs.joinToString("&") { "${URLEncoder.encode(it.first, "UTF-8")}=${URLEncoder.encode(it.second, "UTF-8")}" }
 }
 
@@ -94,8 +99,9 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
     override fun running() = runCatching { TorrentClients.request("$base/app/version", timeoutMs = 2000) }.isSuccess
 
     override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
+        TorrentClients.qbitTrackers(base)
         val answer = TorrentClients.request("$base/torrents/add", TorrentClients.form(
-            "urls" to link, "savepath" to TorrentClients.SAVE_DIR, "category" to "aurel", "tags" to "aurel",
+            "urls" to TrackersCore.withTrackers(link), "savepath" to TorrentClients.SAVE_DIR, "category" to "aurel", "tags" to "aurel",
             // A single episode from a season pack: stop before downloading anything, choose the file, then start.
             "paused" to (fileIdx != null).toString(), "stopped" to (fileIdx != null).toString(),
         ))
@@ -171,7 +177,7 @@ class Aria2(private val alpineRoot: File, private val url: String = "http://127.
     override fun running() = runCatching { call("aria2.getVersion") }.isSuccess
 
     override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
-        val options = JSONObject().put("dir", TorrentClients.SAVE_DIR)
+        val options = JSONObject().put("dir", TorrentClients.SAVE_DIR).put("bt-tracker", TrackersCore.ariaList())
         if (fileIdx != null) options.put("select-file", (fileIdx + 1).toString())
         return call("aria2.addUri", JSONArray().put(link), options) as String
     }
