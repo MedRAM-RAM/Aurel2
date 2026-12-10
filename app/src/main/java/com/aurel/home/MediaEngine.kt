@@ -45,8 +45,31 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     private val pausedForSpace: MutableSet<String> = runCatching { JSONArray(spaceFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList()).toMutableSet()
     private var spaceNoticed = false
 
+    private val trackersFile = File(paths.root, "trackers.txt")
+    @Volatile private var trackersFetching = false
+
+    /** Loads the cached tracker list and, weekly, fetches a fresh one (only with [Config.trackersAuto]). */
+    private fun refreshTrackers() {
+        if (!cfg.trackersAuto) { TrackersCore.fetched = emptyList(); return }
+        if (TrackersCore.fetched.isEmpty() && trackersFile.isFile) TrackersCore.fetched = TrackersCore.parse(runCatching { trackersFile.readText() }.getOrDefault(""))
+        if (trackersFetching || (trackersFile.isFile && System.currentTimeMillis() - trackersFile.lastModified() < 7L * 86_400_000)) return
+        trackersFetching = true
+        work.execute {
+            try {
+                val list = TrackersCore.parse(String(Stremio.get(TrackersCore.LIST_URL, 15_000, 256 shl 10), Charsets.UTF_8))
+                if (list.size >= 5) { trackersFile.writeText(list.joinToString("\n")); TrackersCore.fetched = list; organizer.log.add("Tracker list updated (${list.size})") }
+                else trackersFile.setLastModified(System.currentTimeMillis())
+            } catch (e: Exception) {
+                organizer.log.add("Tracker list not updated: ${e.message}")
+                // Try again in a day, not every tick.
+                runCatching { if (!trackersFile.isFile) trackersFile.writeText(""); trackersFile.setLastModified(System.currentTimeMillis() - 6L * 86_400_000) }
+            } finally { trackersFetching = false }
+        }
+    }
+
     fun start() {
         if (ticker != null) return
+        stremio.tmdbKey = { cfg.tmdbKey }
         ticker = Executors.newSingleThreadScheduledExecutor().also {
             it.scheduleWithFixedDelay({ runCatching { tick() }.onFailure { e -> organizer.log.add("Tick failed: ${e.message}") } }, 5, 10, TimeUnit.SECONDS)
         }
@@ -156,6 +179,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     // --- the tick -------------------------------------------------------------------------
 
     private fun tick() {
+        refreshTrackers()
         val clients = TorrentClients.all(apps, alpine)
         val states = JSONArray()
         val all = mutableListOf<Torrent>()

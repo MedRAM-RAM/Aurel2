@@ -159,8 +159,13 @@ class Stremio(private val paths: Paths) {
         return gather(jobs, 15).flatten()
     }
 
-    /** Finds the IMDb entry for a title read from a file name: same normalized title, year within one. */
+    /** The user's TMDB key, if any: tried before Cinemeta. */
+    @Volatile var tmdbKey: () -> String = { "" }
+
+    /** Finds the IMDb entry for a title read from a file name: same normalized title, year within one. TMDB first when there is a key. */
     fun identify(name: String, year: Int?, type: String): StremioCore.MetaPreview? {
+        val key = tmdbKey()
+        if (key.isNotBlank()) runCatching { Tmdb.identify(key, name, year, type) }.getOrNull()?.let { return it }
         val want = MediaNameCore.normalize(name)
         val hits = runCatching { search(if (year != null) "$name $year" else name, type) }.getOrDefault(emptyList())
             .ifEmpty { if (year != null) runCatching { search(name, type) }.getOrDefault(emptyList()) else emptyList() }
