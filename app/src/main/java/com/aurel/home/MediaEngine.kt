@@ -97,6 +97,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             list.getOrNull()?.let { all += it }
         }
         snapshot = all; clientStates = states
+        ServerWidget.refresh(ctx)
         var newlyComplete = false
         updateRequests { reqs ->
             for (req in reqs) {
@@ -221,6 +222,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             if (found.addons == 0) "No stream addon is installed: add one under Addons" else if (pack) "No season pack found" else "No stream found")
         return startDownload(b, best, pack)
     }
+
+    /** How many downloads are running and their total speed, from the last tick. */
+    fun downloadSummary(): Pair<Int, Long> = snapshot.filter { !it.complete }.let { it.size to it.sumOf { t -> t.downSpeed } }
 
     // --- Trakt -------------------------------------------------------------------------------
 

@@ -561,4 +561,17 @@
     <string name="trakt_access_body">يطلبه أندرويد ليعرف Aurel أي عنوان يُعرض. لا يقرأ أي إشعار.</string>
     <string name="trakt_access_on">مفعّل</string>
     <string name="trakt_access_off">متوقف</string>
+    <string name="backup_title">النسخ الاحتياطي</string>
+    <string name="backup_save">احفظ الإعدادات في ملف</string>
+    <string name="backup_save_body">الإعدادات وقائمة الإضافات. لا تُحفظ بيانات الدخول ولا المفاتيح.</string>
+    <string name="backup_restore">استعد من ملف</string>
+    <string name="backup_restore_body">يعيد إعدادات وإضافات نسخة احتياطية.</string>
+    <string name="backup_saved">حُفظت النسخة الاحتياطية</string>
+    <string name="backup_restored">اُستعيدت النسخة الاحتياطية</string>
+    <string name="backup_restored_partly">تمت الاستعادة؛ تعذّرت إضافة %1$d من الإضافات</string>
+    <string name="widget_description">يعرض هل يعمل Aurel وما الذي يُنزَّل.</string>
+    <string name="widget_running">Aurel يعمل</string>
+    <string name="widget_stopped_title">Aurel متوقف</string>
+    <string name="widget_stopped">افتح Aurel لتشغيل الخادم</string>
+    <string name="widget_idle">لا شيء قيد التنزيل</string>
 </resources>
