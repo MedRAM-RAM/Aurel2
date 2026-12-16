@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.5.0
+
+Trakt: sign-in, Discover rows, the Download list and live scrobbling from other players.
+
 ## 1.4.0
 
 Discover: sort and year filter, recent searches, Watch later; trailer on the title page.

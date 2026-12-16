@@ -1,6 +1,6 @@
-What's new in 1.4.0
+What's new in 1.5.0
 
-- Discover: sort any list (addon order, newest, oldest, name) and keep only a span of years.
-- Discover: your last five searches appear as chips when you tap the empty search field; one tap searches again, "Clear" forgets them.
-- Discover: new "Watch later" tab keeps titles you want to see without downloading anything.
-- Title page: a Watch later button and a Trailer button (when an addon provides one).
+- Trakt: sign in with your own Trakt application (Settings > Trakt). Your account stays on this phone.
+- Discover: Trending, Coming soon and (when signed in) Recommended for you rows from Trakt.
+- Download list: turn it on and Aurel creates a private Trakt list called Download. A movie you add to it is downloaded by itself; a show gets its first season.
+- Watching: films and episodes playing in other players on this phone, such as Stremio or Nuvio, are sent to Trakt live. It needs Android's notification access, which Aurel uses only to see which title is playing.
