@@ -63,6 +63,19 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("remove_finished", false)
         set(v) = prefs.edit().putBoolean("remove_finished", v).apply()
 
+    /** The settings a backup may save (see [BackupCore]). */
+    fun backupValues(): Map<String, Any?> = prefs.all
+
+    fun restore(values: Map<String, Any>) {
+        val e = prefs.edit()
+        for ((k, v) in values) when (v) {
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            is String -> e.putString(k, v)
+        }
+        e.apply()
+    }
+
     fun secret(name: String): String = secrets.get(name).orEmpty()
     fun putSecret(name: String, value: String) { if (value.isEmpty()) secrets.remove(name) else secrets.put(name, value) }
 

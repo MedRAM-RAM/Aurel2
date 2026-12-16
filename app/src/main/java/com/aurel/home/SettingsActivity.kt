@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
+import org.json.JSONObject
 import java.util.Locale
 
 /** Phone settings, grouped by topic; edits happen in bottom sheets and apply when saved. */
@@ -126,6 +127,16 @@ class SettingsActivity : MobileActivity() {
                 setPadding(design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD))
             }, design.lp(top = Space.SM))
             s.done(); s.show()
+        }.view)
+
+        // Backup
+        val backup = design.group(page, getString(R.string.backup_title))
+        backup.item(design.listRow(Icon.Download, getString(R.string.backup_save), getString(R.string.backup_save_body)) {
+            @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "aurel-backup.json"), BACKUP_SAVE)
+        }.view)
+        backup.item(design.listRow(Icon.Undo, getString(R.string.backup_restore), getString(R.string.backup_restore_body)) {
+            @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), BACKUP_RESTORE)
         }.view)
 
         // About
@@ -317,4 +328,45 @@ class SettingsActivity : MobileActivity() {
 
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy() }
 
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            BACKUP_SAVE -> background({
+                val addons = MediaHost.call(this, "GET", "discover/addons").optJSONArray("addons")
+                val list = addons?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+                    .map { BackupCore.Addon(it.optString("url"), it.optBoolean("enabled", true)) }
+                val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                val text = BackupCore.export(cfg.backupValues(), list, version, System.currentTimeMillis())
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Could not write the file")
+            }) { r -> design.snackbar(if (r.isSuccess) getString(R.string.backup_saved) else r.exceptionOrNull()!!.text(), long = r.isFailure) }
+            BACKUP_RESTORE -> background({
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read the file")
+                if (bytes.size > 1 shl 20) throw IllegalArgumentException("This is not an Aurel backup.")
+                val restored = BackupCore.parse(String(bytes))
+                cfg.restore(restored.prefs)
+                val have = MediaHost.call(this, "GET", "discover/addons").optJSONArray("addons")
+                    ?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("url") } }.orEmpty().toSet()
+                var failed = 0
+                for (a in restored.addons) {
+                    runCatching {
+                        if (StremioCore.normalizeUrl(a.url) !in have.mapNotNull { StremioCore.normalizeUrl(it) }) MediaHost.call(this, "POST", "discover/addons", body = JSONObject().put("url", a.url))
+                        if (!a.enabled) MediaHost.call(this, "POST", "discover/addons/toggle", body = JSONObject().put("url", a.url).put("enabled", false))
+                    }.onFailure { failed++ }
+                }
+                failed
+            }) { r ->
+                r.onFailure { design.snackbar(it.text(), long = true) }
+                r.onSuccess { failed ->
+                    design.snackbar(if (failed == 0) getString(R.string.backup_restored) else getString(R.string.backup_restored_partly, failed), long = failed > 0)
+                    ui.postDelayed({ recreate() }, 900)
+                }
+            }
+        }
+    }
+
+    private companion object { const val BACKUP_SAVE = 51; const val BACKUP_RESTORE = 52 }
 }

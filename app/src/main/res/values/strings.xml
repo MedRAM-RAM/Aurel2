@@ -548,4 +548,17 @@
     <string name="trakt_access_body">Android asks for it so Aurel can see which title is playing. It reads no notifications.</string>
     <string name="trakt_access_on">On</string>
     <string name="trakt_access_off">Off</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_save">Save settings to a file</string>
+    <string name="backup_save_body">Settings and the addon list. Sign-ins and keys are never saved.</string>
+    <string name="backup_restore">Restore from a file</string>
+    <string name="backup_restore_body">Brings back the settings and addons of a backup.</string>
+    <string name="backup_saved">Backup saved</string>
+    <string name="backup_restored">Backup restored</string>
+    <string name="backup_restored_partly">Restored; %1$d addons could not be added</string>
+    <string name="widget_description">Shows whether Aurel runs and what is downloading.</string>
+    <string name="widget_running">Aurel is running</string>
+    <string name="widget_stopped_title">Aurel is stopped</string>
+    <string name="widget_stopped">Open Aurel to start the server</string>
+    <string name="widget_idle">Nothing downloading</string>
 </resources>
