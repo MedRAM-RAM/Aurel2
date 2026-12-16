@@ -561,4 +561,12 @@
     <string name="widget_stopped_title">Aurel is stopped</string>
     <string name="widget_stopped">Open Aurel to start the server</string>
     <string name="widget_idle">Nothing downloading</string>
+    <string name="lib_suggest">Suggest limits</string>
+    <string name="lib_suggest_body">From your screen and free space</string>
+    <string name="lib_suggest_result">Up to %1$s, and %2$s per download.</string>
+    <string name="lib_suggest_apply">Apply</string>
+    <string name="feedback_title">Feedback</string>
+    <string name="feedback_idea">Suggest an idea</string>
+    <string name="feedback_problem">Report a problem</string>
+    <string name="feedback_body">Opens a GitHub page with your phone model and app version filled in. You read it and send it.</string>
 </resources>

@@ -574,4 +574,12 @@
     <string name="widget_stopped_title">Aurel متوقف</string>
     <string name="widget_stopped">افتح Aurel لتشغيل الخادم</string>
     <string name="widget_idle">لا شيء قيد التنزيل</string>
+    <string name="lib_suggest">اقترح حدودًا</string>
+    <string name="lib_suggest_body">حسب شاشتك والمساحة الحرة</string>
+    <string name="lib_suggest_result">حتى %1$s، و%2$s لكل تنزيل.</string>
+    <string name="lib_suggest_apply">طبّق</string>
+    <string name="feedback_title">الملاحظات</string>
+    <string name="feedback_idea">اقترح فكرة</string>
+    <string name="feedback_problem">أبلغ عن مشكلة</string>
+    <string name="feedback_body">يفتح صفحة في GitHub وفيها طراز هاتفك وإصدار التطبيق. تقرؤها ثم ترسلها أنت.</string>
 </resources>
