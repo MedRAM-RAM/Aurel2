@@ -88,6 +88,22 @@
         <activity android:name=".TitleActivity" android:exported="false"
             android:label="@string/nav_discover" android:parentActivityName=".DiscoverActivity" />
 
+        <activity android:name=".TraktActivity" android:exported="false" android:label="@string/trakt_title" android:parentActivityName=".SettingsActivity" />
+        <activity android:name=".TraktCallbackActivity" android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aurel" android:host="trakt" />
+            </intent-filter>
+        </activity>
+        <!-- Holds notification access so other players' media sessions can be read; it reads no notification. -->
+        <service android:name=".MediaListener" android:exported="true" android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <activity android:name=".SettingsActivity" android:exported="false"
             android:label="@string/label_settings" android:parentActivityName=".MainActivity" />
 

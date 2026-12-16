@@ -158,7 +158,7 @@ class DiscoverActivity : MobileActivity() {
                 }
                 skip += list.size
                 items.addAll(list.filter { n -> items.none { it.id == n.id } })
-                canLoadMore = query.isEmpty() && list.size >= 20
+                canLoadMore = query.isEmpty() && (if (o.has("more")) o.optBoolean("more") else list.size >= 20)
                 render()
             }
         }

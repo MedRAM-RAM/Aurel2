@@ -37,6 +37,7 @@ class SettingsActivity : MobileActivity() {
         val media = design.group(page, getString(R.string.settings_media))
         media.item(design.listRow(Icon.Video, getString(R.string.org_title), getString(R.string.org_body)) { startActivity(Intent(this, OrganizerActivity::class.java)) }.view)
         media.item(design.listRow(Icon.Plug, getString(R.string.addons_title), getString(R.string.settings_addons_body)) { startActivity(Intent(this, AddonsActivity::class.java)) }.view)
+        media.item(design.listRow(Icon.Heart, getString(R.string.trakt_title), getString(R.string.settings_trakt_body)) { startActivity(Intent(this, TraktActivity::class.java)) }.view)
         media.item(design.listRow(Icon.Apps, getString(R.string.nav_apps), getString(R.string.settings_apps_body)) { startActivity(Intent(this, AppsActivity::class.java)) }.view)
 
         // Language (applies to the app)

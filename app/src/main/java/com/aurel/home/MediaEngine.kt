@@ -25,6 +25,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
     private val requestsFile = File(paths.root, "requests.json")
     private val reqLock = Any()
     private var ticker: ScheduledExecutorService? = null
+    private val scrobbler = Scrobbler(ctx)
     private val work = Executors.newSingleThreadExecutor()
     @Volatile private var snapshot: List<Torrent> = emptyList()
     @Volatile private var clientStates: JSONArray = JSONArray()
@@ -33,12 +34,14 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
 
     fun start() {
         if (ticker != null) return
+        scrobbler.start()
         ticker = Executors.newSingleThreadScheduledExecutor().also {
             it.scheduleWithFixedDelay({ runCatching { tick() }.onFailure { e -> organizer.log.add("Tick failed: ${e.message}") } }, 5, 10, TimeUnit.SECONDS)
         }
     }
 
     fun stop() {
+        scrobbler.stop()
         ticker?.shutdownNow(); ticker = null
         work.shutdownNow()
     }
@@ -111,6 +114,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             }
         }
         val now = System.currentTimeMillis()
+        if (cfg.traktAuto && now - lastTrakt > 10 * 60_000) { lastTrakt = now; work.execute { runCatching { traktTick() } } }
         if (organizePending || (cfg.organizeAuto && (newlyComplete || now - lastAuto > 10 * 60_000))) {
             organizePending = false; lastAuto = now
             organizeNow(false)
@@ -205,6 +209,68 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         return req
     }
 
+    /** Finds the best stream for a title (or its season pack) and starts it. */
+    private fun quick(b: JSONObject): JSONObject {
+        val pack = b.optBoolean("pack")
+        val type = b.optString("type"); val id = b.optString("id")
+        val videoId = if (type == "series") StremioCore.videoId(id, b.optInt("season", 1), if (pack) 1 else b.optInt("episode", 1)) else id
+        val client = TorrentClients.pick(apps, alpine, cfg.torrentClient) ?: throw ApiError(409, "Install qBittorrent or aria2 from Modules first")
+        val found = stremio.streams(type, videoId)
+        val ranked = StremioCore.rank(found.streams, prefs(client !is Aria2)).filter { !pack || it.seasonPack }
+        val best = ranked.firstOrNull { it.seeders != 0 } ?: throw ApiError(404,
+            if (found.addons == 0) "No stream addon is installed: add one under Addons" else if (pack) "No season pack found" else "No stream found")
+        return startDownload(b, best, pack)
+    }
+
+    // --- Trakt -------------------------------------------------------------------------------
+
+    private val trakt get() = Trakt(cfg)
+
+    /** Trending, Coming soon and Recommended as catalogs of a pseudo addon whose address is "trakt:". */
+    private fun traktCatalogs(): List<JSONObject> {
+        val t = trakt
+        if (!cfg.traktShelves || !t.hasClientId) return emptyList()
+        return TraktCore.shelves.filter { !it.signedIn || t.connected }.flatMap { s ->
+            listOf("movie", "series").map { JSONObject().put("addon", "Trakt").put("url", "trakt:").put("type", it).put("id", s.id).put("name", s.name) }
+        }
+    }
+
+    private fun traktBrowse(id: String, type: String, skip: Int): Response {
+        val path = TraktCore.shelfPath(id, type, skip) ?: return Response.error(404, "No such Trakt list")
+        val raw = org.json.JSONArray(trakt.get(path))
+        val paged = TraktCore.shelves.first { it.id == id }.paged
+        return Response.json(JSONObject().put("results", JSONArray(TraktCore.titles(raw, type).map { it.json() })).put("more", paged && raw.length() >= TraktCore.PAGE))
+    }
+
+    private var lastTrakt = 0L
+
+    /** Starts what was added to the Trakt "Download" list: movies as the best stream, shows as the season 1 pack. */
+    private fun traktTick() {
+        val t = trakt
+        val slug = cfg.traktListSlug
+        if (!cfg.traktAuto || !t.connected || slug.isEmpty()) return
+        val items = TraktCore.titles(JSONArray(t.get("/users/me/lists/$slug/items")), "movie")
+        val handled = TraktCore.setFromJson(cfg.traktHandled).toMutableSet()
+        val tries = TraktCore.mapFromJson(cfg.traktTries).toMutableMap()
+        for (it in TraktCore.due(items, handled, tries)) {
+            val body = JSONObject().put("type", it.type).put("id", it.id).put("name", it.name).put("year", it.year ?: 0).put("poster", it.poster.orEmpty())
+            if (it.type == "series") body.put("season", 1).put("pack", true)
+            try {
+                quick(body); handled += it.id
+                organizer.log.add("Trakt Download list: started ${it.name}")
+            } catch (e: ApiError) {
+                when {
+                    e.status == 409 && e.message.orEmpty().startsWith("Already") -> handled += it.id
+                    e.status == 409 -> {} // no client installed or running yet: try again later without counting
+                    else -> tries[it.id] = (tries[it.id] ?: 0) + 1
+                }
+            } catch (_: Exception) { tries[it.id] = (tries[it.id] ?: 0) + 1 }
+        }
+        val live = items.map { it.id }.toSet()
+        cfg.traktHandled = JSONArray(handled.filter { it in live }).toString()
+        cfg.traktTries = JSONObject(tries.filterKeys { it in live }).toString()
+    }
+
     class ApiError(val status: Int, message: String) : Exception(message)
 
     // --- library addon -------------------------------------------------------------------
@@ -244,7 +310,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                 }
                 if (!ok) Response.error(404, "No such addon") else Response.json(addonsJson())
             }
-            get && seg == listOf("discover", "catalogs") -> { stremio.ensureDefaults(); Response.json(JSONObject().put("catalogs", JSONArray(stremio.catalogs().map { it.json() }))) }
+            get && seg == listOf("discover", "catalogs") -> { stremio.ensureDefaults(); Response.json(JSONObject().put("catalogs", JSONArray(stremio.catalogs().map { it.json() } + traktCatalogs()))) }
+            get && seg == listOf("discover", "browse") && r.query["url"] == "trakt:" ->
+                traktBrowse(r.query["id"].orEmpty(), r.query["type"].orEmpty(), r.query["skip"]?.toIntOrNull() ?: 0)
             get && seg == listOf("discover", "browse") -> {
                 val type = r.query["type"].orEmpty().takeIf { it == "movie" || it == "series" } ?: return Response.error(400, "Choose movies or shows")
                 val list = stremio.browse(r.query["url"].orEmpty(), type, r.query["id"].orEmpty(), r.query["skip"]?.toIntOrNull() ?: 0, r.query["genre"])
@@ -270,17 +338,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                 val stream = StremioCore.streamFromJson(s) ?: return Response.error(400, "This stream has nothing to download")
                 Response.json(startDownload(b, stream, b.optBoolean("pack")))
             }
-            post && seg == listOf("discover", "quick") -> {
-                val b = r.json(); val pack = b.optBoolean("pack")
-                val type = b.optString("type"); val id = b.optString("id")
-                val videoId = if (type == "series") StremioCore.videoId(id, b.optInt("season", 1), if (pack) 1 else b.optInt("episode", 1)) else id
-                val client = TorrentClients.pick(apps, alpine, cfg.torrentClient) ?: throw ApiError(409, "Install qBittorrent or aria2 from Modules first")
-                val found = stremio.streams(type, videoId)
-                val ranked = StremioCore.rank(found.streams, prefs(client !is Aria2)).filter { !pack || it.seasonPack }
-                val best = ranked.firstOrNull { it.seeders != 0 } ?: throw ApiError(404,
-                    if (found.addons == 0) "No stream addon is installed: add one under Addons" else if (pack) "No season pack found" else "No stream found")
-                Response.json(startDownload(b, best, pack))
-            }
+            post && seg == listOf("discover", "quick") -> Response.json(quick(r.json()))
             get && seg == listOf("library") -> Response.json(libraryJson())
             get && seg == listOf("library", "log") -> Response.json(JSONObject().put("lines", jsonArray(organizer.log.tail(300))))
             post && seg == listOf("library", "organize") -> {
