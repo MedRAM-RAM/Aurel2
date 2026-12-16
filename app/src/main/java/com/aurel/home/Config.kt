@@ -63,6 +63,16 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("remove_finished", false)
         set(v) = prefs.edit().putBoolean("remove_finished", v).apply()
 
+    /** Recent Discover searches, newest first (see [DiscoverCore.remember]). */
+    var searchHistory: List<String>
+        get() = DiscoverCore.historyFromJson(prefs.getString("search_history", null))
+        set(v) = prefs.edit().putString("search_history", DiscoverCore.historyToJson(v)).apply()
+
+    /** Titles saved for later without downloading them. */
+    var watchLater: List<StremioCore.MetaPreview>
+        get() = DiscoverCore.watchLaterFromJson(prefs.getString("watch_later", null))
+        set(v) = prefs.edit().putString("watch_later", DiscoverCore.watchLaterToJson(v)).apply()
+
     /** Subtitle languages to fetch from subtitle addons after organizing, e.g. "ara,eng"; empty for none. */
     var subtitleLangs: String
         get() = prefs.getString("subtitle_langs", "")!!

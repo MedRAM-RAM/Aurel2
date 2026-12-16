@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.4.0
+
+Discover: sort and year filter, recent searches, Watch later; trailer on the title page.
+
 ## 1.3.0
 
 Downloads tab (aria2 and qBittorrent), better release-name parsing.

@@ -505,4 +505,26 @@
     <string name="dl_kind_torrent">تورنت</string>
     <string name="dl_kind_http">ملف مباشر</string>
     <string name="dl_overview_card">%1$d قيد التنزيل · %2$s</string>
+    <string name="discover_later">لاحقًا</string>
+    <string name="discover_clear_history">مسح</string>
+    <string name="discover_later_empty">لا شيء محفوظ بعد</string>
+    <string name="discover_later_empty_body">افتح عنوانًا واضغط «شاهد لاحقًا» ليبقى هنا دون تنزيله.</string>
+    <string name="discover_sort">الترتيب</string>
+    <string name="discover_era">السنوات</string>
+    <string name="discover_filter_empty">لا عنوان مطابق</string>
+    <string name="discover_filter_empty_body">غيّر الترتيب أو السنوات لترى المزيد.</string>
+    <string name="discover_sort_default">ترتيب الإضافة</string>
+    <string name="discover_sort_newest">الأحدث</string>
+    <string name="discover_sort_oldest">الأقدم</string>
+    <string name="discover_sort_name">الاسم</string>
+    <string name="discover_era_any">كل السنوات</string>
+    <string name="discover_era_new">2020 فأحدث</string>
+    <string name="discover_era_tens">العقد 2010</string>
+    <string name="discover_era_noughts">العقد 2000</string>
+    <string name="discover_era_older">قبل 2000</string>
+    <string name="title_later_add">شاهد لاحقًا</string>
+    <string name="title_later_remove">محفوظ</string>
+    <string name="title_later_added">حُفظ للمشاهدة لاحقًا</string>
+    <string name="title_later_removed">أُزيل من المشاهدة لاحقًا</string>
+    <string name="title_trailer">الإعلان</string>
 </resources>

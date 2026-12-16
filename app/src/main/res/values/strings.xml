@@ -492,4 +492,26 @@
     <string name="dl_kind_torrent">Torrent</string>
     <string name="dl_kind_http">Direct file</string>
     <string name="dl_overview_card">%1$d downloading · %2$s</string>
+    <string name="discover_later">Watch later</string>
+    <string name="discover_clear_history">Clear</string>
+    <string name="discover_later_empty">Nothing saved yet</string>
+    <string name="discover_later_empty_body">Open a title and tap “Watch later” to keep it here without downloading.</string>
+    <string name="discover_sort">Sort</string>
+    <string name="discover_era">Years</string>
+    <string name="discover_filter_empty">No title matches</string>
+    <string name="discover_filter_empty_body">Change the sort or the years to see more.</string>
+    <string name="discover_sort_default">Addon order</string>
+    <string name="discover_sort_newest">Newest</string>
+    <string name="discover_sort_oldest">Oldest</string>
+    <string name="discover_sort_name">Name</string>
+    <string name="discover_era_any">All years</string>
+    <string name="discover_era_new">2020 and later</string>
+    <string name="discover_era_tens">2010s</string>
+    <string name="discover_era_noughts">2000s</string>
+    <string name="discover_era_older">Before 2000</string>
+    <string name="title_later_add">Watch later</string>
+    <string name="title_later_remove">Saved</string>
+    <string name="title_later_added">Saved for later</string>
+    <string name="title_later_removed">Removed from Watch later</string>
+    <string name="title_trailer">Trailer</string>
 </resources>
