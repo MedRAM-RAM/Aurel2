@@ -139,6 +139,12 @@ class SettingsActivity : MobileActivity() {
             @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), BACKUP_RESTORE)
         }.view)
 
+        // Feedback
+        val feedback = design.group(page, getString(R.string.feedback_title))
+        for ((idea, label) in listOf(true to R.string.feedback_idea, false to R.string.feedback_problem)) {
+            feedback.item(design.listRow(if (idea) Icon.Chat else Icon.Flag, getString(label), getString(R.string.feedback_body), Trailing.External) { sendFeedback(idea) }.view)
+        }
+
         // About
         val about = design.group(page, getString(R.string.settings_about))
         about.item(design.listRow(Icon.Download, getString(R.string.settings_updates), getString(R.string.settings_updates_body)) { updateSheet() }.view)
@@ -366,6 +372,13 @@ class SettingsActivity : MobileActivity() {
                 }
             }
         }
+    }
+
+    /** Opens a GitHub issue with the phone's details filled in; the user reads and sends it. */
+    private fun sendFeedback(idea: Boolean) {
+        val d = FeedbackCore.Device(packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "${Build.MANUFACTURER} ${Build.MODEL}", Locale.getDefault().language, Build.SUPPORTED_ABIS.firstOrNull().orEmpty())
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FeedbackCore.issueUrl(idea, d)))) }.onFailure { design.snackbar(it.text()) }
     }
 
     private companion object { const val BACKUP_SAVE = 51; const val BACKUP_RESTORE = 52 }

@@ -1,5 +1,4 @@
-What's new in 1.6.0
+What's new in 1.7.0
 
-- Home-screen widget: whether Aurel runs and what is downloading; tap it to open the app.
-- Quick Settings tile that starts and stops the server.
-- Settings > Backup: save your settings and addon list to a file and restore them later (also on another phone). Sign-ins and keys are never saved.
+- Library settings: "Suggest limits" picks a resolution and a size per download from your screen and the free space; you confirm before it applies.
+- Settings > Feedback: suggest an idea or report a problem. It opens a GitHub page with your phone model, Android and app version filled in; you read it and send it yourself, Aurel sends nothing.

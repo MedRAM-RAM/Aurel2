@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.7.0
+
+Suggested download limits, feedback with device details.
+
 ## 1.6.0
 
 Home-screen widget, Quick Settings tile, settings backup and restore.
