@@ -33,6 +33,7 @@ class SettingsActivity : MobileActivity() {
         super.onCreate(savedInstanceState)
         cfg = Config(this)
         val page = design.page(SettingsActivity::class.java, getString(R.string.nav_settings))
+        if (intent.getBooleanExtra("updates", false)) page.post { updateSheet() }
 
         val media = design.group(page, getString(R.string.settings_media))
         media.item(design.listRow(Icon.Video, getString(R.string.org_title), getString(R.string.org_body)) { startActivity(Intent(this, OrganizerActivity::class.java)) }.view)
@@ -270,6 +271,17 @@ class SettingsActivity : MobileActivity() {
         s.body.addView(progress, design.lp(top = Space.MD))
         val actions = design.row()
         s.body.addView(actions, design.lp(top = Space.LG))
+        val modes = listOf("off", "wifi", "any")
+        val modeNames = listOf(R.string.update_auto_off, R.string.update_auto_wifi, R.string.update_auto_any).map(::getString)
+        val auto = design.listRow(Icon.Download, getString(R.string.update_auto), getString(R.string.update_auto_body), value = modeNames[modes.indexOf(cfg.autoUpdate)])
+        auto.view.setOnClickListener {
+            design.choose(getString(R.string.update_auto), modeNames.map { it to null }, modes.indexOf(cfg.autoUpdate)) { i ->
+                cfg.autoUpdate = modes[i]; UpdateJobService.schedule(this); auto.value.text = modeNames[i]; auto.value.visibility = View.VISIBLE
+                if (modes[i] != "off") Thread { runCatching { Updater.autoDownload(this) }; pollNow(true) }.start()
+            }
+        }
+        auto.view.isClickable = true
+        s.body.addView(auto.view, design.lp(top = Space.LG))
         var open = true
         s.onClosed = { open = false }
         s.done(); s.show()
@@ -287,10 +299,11 @@ class SettingsActivity : MobileActivity() {
                 state == "confirm" -> getString(R.string.update_confirm)
                 u.optString("error").isNotEmpty() && !u.isNull("error") -> u.optString("error")
                 !u.isNull("checkError") -> u.optString("checkError")
+                u.optBoolean("available") && !u.isNull("staged") -> getString(R.string.update_downloaded, latest?.optString("version").orEmpty())
                 u.optBoolean("available") -> getString(R.string.update_available, latest?.optString("version").orEmpty(), u.optString("version"))
                 else -> getString(R.string.update_current, u.optString("version"))
             }
-            if (!installing && u.optBoolean("available")) actions.addView(design.button(getString(R.string.update_install), ButtonKind.Filled, Icon.Download) {
+            if (!installing && u.optBoolean("available")) actions.addView(design.button(getString(if (u.isNull("staged")) R.string.update_install else R.string.update_install_ready), ButtonKind.Filled, Icon.Download) {
                 Thread { val err = Updater.installLatest(this); runOnUiThread { err?.let { design.snackbar(it) } } }.start()
             })
             if (!installing) actions.addView(design.button(getString(R.string.update_check), ButtonKind.Text, Icon.Refresh) { poll(true) }, design.lp(-2, -2, start = Space.SM))

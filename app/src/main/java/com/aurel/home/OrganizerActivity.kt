@@ -276,6 +276,13 @@ class OrganizerActivity : MobileActivity() {
         g.item(design.listRow(Icon.Video, getString(R.string.series_set_cutoff), getString(R.string.series_set_cutoff_body), value = names[cutoffs.indexOf(cfg.seriesCutoff).coerceAtLeast(1)]) {
             design.choose(getString(R.string.series_set_cutoff), names.map { it to null }, cutoffs.indexOf(cfg.seriesCutoff)) { cfg.seriesCutoff = cutoffs[it]; drawSettings() }
         }.view)
+        g.item(design.switchRow(Icon.Layers, getString(R.string.series_set_packs), getString(R.string.series_set_packs_body), cfg.seriesPacks) { cfg.seriesPacks = it; drawSettings() }.row.view)
+        if (cfg.seriesPacks) {
+            val packSeeders = listOf(5, 10, 25, 50, 100)
+            g.item(design.listRow(Icon.Network, getString(R.string.series_set_pack_seeders), getString(R.string.series_set_pack_seeders_body), value = cfg.seriesPackMinSeeders.toString()) {
+                design.choose(getString(R.string.series_set_pack_seeders), packSeeders.map { it.toString() to null }, packSeeders.indexOf(cfg.seriesPackMinSeeders)) { cfg.seriesPackMinSeeders = packSeeders[it]; drawSettings() }
+            }.view)
+        }
         val seeders = listOf(1, 2, 5, 10, 25)
         g.item(design.listRow(Icon.Network, getString(R.string.series_set_seeders), getString(R.string.series_set_seeders_body), value = cfg.seriesMinSeeders.toString()) {
             design.choose(getString(R.string.series_set_seeders), seeders.map { it.toString() to null }, seeders.indexOf(cfg.seriesMinSeeders)) { cfg.seriesMinSeeders = seeders[it]; drawSettings() }

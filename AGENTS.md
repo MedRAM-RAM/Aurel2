@@ -24,6 +24,8 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
   release fits the user's settings; the engine tick (`MediaEngine.tick`) drives it on one background thread and fails downloads that
   stall or vanish (blocklist, next release). Rules are pure and tested in `SeriesCoreTest`; screens: `SeriesActivity` (calendar, wanted,
   history, import) and the Monitored tab of `LibraryActivity`; the API is `series/*` in `MediaEngine.handle`.
+- `Updater` updates the app itself from this repository's releases; `UpdateJobService` (JobScheduler, every 6 h on the network the user chose)
+  runs `Updater.autoDownload`: it stages the verified APK in `files/updates/` and notifies; installing always needs the user's confirmation.
 - `DownloadsCore` (links, states, rates, filters; pure) and `DownloadHub` (`MediaEngine.downloads`): the download manager
   over aria2 (one batched `system.multicall` per poll) and qBittorrent. Screens: `DownloadsActivity` (list, add, limits),
   `DownloadActivity` (one download). All hub calls block: run them off the UI thread.

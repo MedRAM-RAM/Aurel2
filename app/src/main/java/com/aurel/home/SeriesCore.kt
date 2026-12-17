@@ -16,6 +16,8 @@ object SeriesCore {
     const val CHECK_MS = 30 * 60_000L
     const val SEARCH_MS = 15 * 60_000L
     const val UPGRADE_MS = 6 * 3_600_000L
+    /** A season pack that was not found or not good enough is looked for again after this; episodes are searched meanwhile. */
+    const val PACK_RETRY_MS = 6 * 3_600_000L
     const val HOUR = 3_600_000L
     const val DAY = 24 * HOUR
 
@@ -126,6 +128,10 @@ object SeriesCore {
         val minSeeders: Int = 1,
         val upgrade: Boolean = true,
         val torrentOnly: Boolean = false,
+        /** Search a whole aired season as one pack first. */
+        val packs: Boolean = true,
+        /** A pack is taken only with at least this many seeders (and a known count): most seasons have no well-seeded pack, and then episodes are fetched one by one. */
+        val packMinSeeders: Int = 10,
     ) {
         val prefs get() = StremioCore.Prefs(maxResolution, maxSizeGb, torrentOnly)
     }
@@ -147,7 +153,7 @@ object SeriesCore {
             s.quality.source != "CAM" &&
                 (rules.maxResolution <= 0 || s.quality.resolution <= rules.maxResolution) &&
                 (rules.maxSizeGb <= 0 || s.sizeBytes == null || s.sizeBytes <= rules.maxSizeGb * (1L shl 30)) &&
-                (s.seeders == null || s.seeders >= rules.minSeeders) &&
+                (if (packOnly) s.seeders != null && s.seeders >= rules.packMinSeeders else s.seeders == null || s.seeders >= rules.minSeeders) &&
                 (s.infoHash == null || s.infoHash.lowercase() !in blocked) &&
                 (!packOnly || s.seasonPack) &&
                 // A whole-season torrent without a file index would be filed as one episode, whatever its files are.

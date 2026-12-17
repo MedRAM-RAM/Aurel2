@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.5.0
+
+Automatic app updates (background download, checksum and signature checks); season packs only with enough seeders, otherwise episode by episode.
+
 ## 1.4.0
 
 Monitored shows: automatic search and download of episodes, calendar, wanted, history, blocklist, quality upgrades, import lists.
