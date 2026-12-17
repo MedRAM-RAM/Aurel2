@@ -43,10 +43,39 @@ class Config(ctx: Context) {
         return (1..24).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
     }
 
-    /** How the organizer puts a finished download in the library: "link" (keeps seeding, no extra space when it can) or "move". */
+    /** How the organizer puts a finished download in the library: "move" (the default) or "link" (keeps seeding, no extra space when it can). */
     var organizeMethod: String
-        get() = prefs.getString("organize_method", "link")!!.takeIf { it in setOf("link", "move") } ?: "link"
+        get() = prefs.getString("organize_method", "move")!!.takeIf { it in setOf("link", "move") } ?: "move"
         set(v) = prefs.edit().putString("organize_method", v).apply()
+
+    /** Host folder for other downloads (set by version 1.4.0), or null for AurelMedia/Downloads. */
+    val downloadsFolder: String? get() = prefs.getString("downloads_folder", null)
+
+    /**
+     * A media folder the user picked ([MediaFolders.Kind] key: dl_movies, dl_shows, movies, shows), or null for its default.
+     * 1.4.0's single library folder still counts: its Movies and Shows.
+     */
+    fun mediaFolder(key: String): String? = prefs.getString("folder.$key", null)
+        ?: prefs.getString("library_folder", null)?.let { lib -> when (key) { "movies" -> "$lib/Movies"; "shows" -> "$lib/Shows"; else -> null } }
+
+    fun setMediaFolder(key: String, dir: String?) = prefs.edit().apply {
+        if (dir == null) remove("folder.$key") else putString("folder.$key", dir)
+    }.apply()
+
+    /** Notifications for downloads and the library ([MediaNotices]). */
+    var mediaNotices: Boolean
+        get() = prefs.getBoolean("media_notices", true)
+        set(v) = prefs.edit().putBoolean("media_notices", v).apply()
+
+    /** The user's TMDB API key (v3) or read access token (v4); empty for Cinemeta only. */
+    var tmdbKey: String
+        get() = secrets.get("tmdb_key").orEmpty()
+        set(v) = secrets.put("tmdb_key", v.trim())
+
+    /** Refresh the public tracker list weekly from a well-known list on GitHub. */
+    var trackersAuto: Boolean
+        get() = prefs.getBoolean("trackers_auto", true)
+        set(v) = prefs.edit().putBoolean("trackers_auto", v).apply()
 
     /** Organize finished downloads on its own, every few minutes. */
     var organizeAuto: Boolean

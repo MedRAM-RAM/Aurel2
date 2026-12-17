@@ -75,13 +75,13 @@ class SeriesTracker(
     /** The "s:e" keys of a show's episodes on disk, with the quality score recorded when Aurel filed them. */
     private fun haveMap(id: String, name: String, year: Int?): Map<String, Int?> {
         val folder = engine.showFolder(id, name, year) ?: return emptyMap()
-        val root = engine.mediaRoot()
+        val top = engine.mediaDirs().shows
         val scores = organizer.qualities()
         val out = HashMap<String, Int?>()
         folder.walkTopDown().maxDepth(2).filter { it.isFile && MediaNameCore.isVideo(it.name) && !it.name.startsWith(".") }.forEach { f ->
             val p = MediaNameCore.parse(f.name, f.parentFile?.name, f.parentFile?.parentFile?.name)
             val season = p.season ?: Regex("""(?i)season\s*(\d+)""").find(f.parentFile?.name.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 1
-            val rel = f.path.removePrefix(root.path).trimStart('/')
+            val rel = OrganizerCore.SHOWS + "/" + f.path.removePrefix(top.path).trimStart('/')
             val score = if (scores.has(rel)) scores.optInt(rel) else null
             p.episodes.forEach { e -> out.putIfAbsent(SeriesCore.key(season, e), score) }
         }
@@ -496,10 +496,10 @@ class SeriesTracker(
 
     /** Shows already in the library that are not monitored yet, for the "import from library" list. */
     fun libraryCandidates(): JSONObject {
-        val root = engine.mediaRoot()
+        val shows = engine.mediaDirs().shows
         val tracked = synchronized(lock) { load().seriesList().map { it.optString("id") }.toSet() }
         val out = JSONArray()
-        File(root, OrganizerCore.SHOWS).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().sortedBy { it.name }.forEach { d ->
+        shows.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().sortedBy { it.name }.forEach { d ->
             val (imdb, name, year) = OrganizerCore.readFolder(d.name)
             val meta = if (imdb != null) null else runCatching { stremio.identify(name, year, "series") }.getOrNull()
             val id = imdb ?: meta?.id ?: return@forEach

@@ -29,7 +29,7 @@ class LibraryActivity : MobileActivity() {
 
     private fun load() {
         if (filter == 3) return loadSeries()
-        background({ LibraryIndex.scan(MediaHost.root(this)) }) { r ->
+        background({ LibraryIndex.scan(MediaHost.dirs(this)) }) { r ->
             content.removeAllViews()
             r.onFailure { content.addView(design.state(Icon.Alert, getString(R.string.discover_failed), it.text(), tone = Tone.Error)) }
             r.onSuccess { all ->

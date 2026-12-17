@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -40,7 +41,22 @@ class OrganizerActivity : MobileActivity() {
         if (savedInstanceState == null) design.enter(page)
     }
 
-    override fun onResumeUnlocked() { drawSettings(); drawAddon(); ui.removeCallbacks(tick); ui.post(tick) }
+    // A folder picked before file access was granted, applied once it is.
+    private var pendingFolder: Pair<MediaFolders.Kind, File>? = null
+    private val folders by lazy { val p = Paths(this); MediaFolders(this, cfg, Apps(this, p), Alpine(this, p)) }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        if (requestCode == Storage.REQUEST_CODE) applyPendingFolder()
+    }
+
+    private fun applyPendingFolder() {
+        val (k, dir) = pendingFolder ?: return
+        if (!Storage.hasAccess(this)) return
+        pendingFolder = null
+        setFolder(k, dir)
+    }
+
+    override fun onResumeUnlocked() { applyPendingFolder(); drawSettings(); drawAddon(); ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy() }
 
@@ -243,14 +259,19 @@ class OrganizerActivity : MobileActivity() {
 
     private fun drawSettings() {
         settings.removeAllViews()
+        drawFolders()
         val g = design.group(settings, getString(R.string.lib_organizer))
         val methods = listOf("link", "move")
         g.item(design.listRow(Icon.Link, getString(R.string.lib_method), null, value = getString(if (cfg.organizeMethod == "move") R.string.lib_method_move else R.string.lib_method_link)) {
             design.choose(getString(R.string.lib_method), listOf(getString(R.string.lib_method_link) to getString(R.string.lib_method_link_body), getString(R.string.lib_method_move) to getString(R.string.lib_method_move_body)),
                 methods.indexOf(cfg.organizeMethod)) { cfg.organizeMethod = methods[it]; drawSettings() }
         }.view)
+        g.item(design.switchRow(Icon.Bell, getString(R.string.lib_notices), getString(R.string.lib_notices_body), cfg.mediaNotices) { cfg.mediaNotices = it }.row.view)
         g.item(design.switchRow(Icon.Refresh, getString(R.string.lib_auto), getString(R.string.lib_auto_body), cfg.organizeAuto) { cfg.organizeAuto = it }.row.view)
         g.item(design.switchRow(Icon.Search, getString(R.string.lib_lookup), getString(R.string.lib_lookup_body), cfg.organizeLookup) { cfg.organizeLookup = it }.row.view)
+        g.item(design.listRow(Icon.Key, getString(R.string.lib_tmdb), getString(R.string.lib_tmdb_body),
+            value = getString(if (cfg.tmdbKey.isBlank()) R.string.lib_off else R.string.lib_tmdb_on)) { tmdbSheet() }.view)
+        g.item(design.switchRow(Icon.Network, getString(R.string.lib_trackers_auto), getString(R.string.lib_trackers_auto_body), cfg.trackersAuto) { cfg.trackersAuto = it }.row.view)
         g.item(design.switchRow(Icon.Trash, getString(R.string.lib_remove_finished), getString(R.string.lib_remove_finished_body), cfg.removeFinished) { cfg.removeFinished = it }.row.view)
         g.item(design.listRow(Icon.Globe, getString(R.string.lib_subtitles), getString(R.string.lib_subtitles_body), value = cfg.subtitleLangs.ifEmpty { getString(R.string.lib_off) }) { subtitleSheet() }.view)
         val resolutions = listOf(2160, 1080, 720, 480, 0)
@@ -297,7 +318,7 @@ class OrganizerActivity : MobileActivity() {
     /** Suggests a resolution and size limit from the screen and the free space, and applies them if the user agrees. */
     private fun suggest() {
         val m = resources.displayMetrics
-        background({ MediaHost.root(this).usableSpace }) { r ->
+        background({ MediaHost.dirs(this).downloadsShows.let { generateSequence(it) { f -> f.parentFile }.firstOrNull { f -> f.exists() }?.usableSpace ?: 0L } }) { r ->
             val s = QualityCore.suggest(minOf(m.widthPixels, m.heightPixels), r.getOrDefault(0L))
             val res = if (s.resolution >= 2160) "4K" else "${s.resolution}p"
             val limit = if (s.maxGb == 0) getString(R.string.lib_no_limit) else "${s.maxGb} GB"
@@ -305,6 +326,66 @@ class OrganizerActivity : MobileActivity() {
                 cfg.streamMaxResolution = s.resolution; cfg.streamMaxSizeGb = s.maxGb; drawSettings()
             }
         }
+    }
+
+    private fun folderTitle(k: MediaFolders.Kind) = getString(when (k) {
+        MediaFolders.Kind.DL_MOVIES -> R.string.lib_folder_dl_movies; MediaFolders.Kind.DL_SHOWS -> R.string.lib_folder_dl_shows
+        MediaFolders.Kind.MOVIES -> R.string.lib_folder_movies; MediaFolders.Kind.SHOWS -> R.string.lib_folder_shows
+    })
+
+    private fun drawFolders() {
+        val g = design.group(settings, getString(R.string.lib_folders), getString(R.string.lib_folders_body))
+        for (k in MediaFolders.Kind.values()) {
+            val icon = if (k == MediaFolders.Kind.DL_MOVIES || k == MediaFolders.Kind.DL_SHOWS) Icon.Download else Icon.Folder
+            g.item(design.listRow(icon, folderTitle(k), folders.current(k).path) { chooseFolder(k) }.view)
+        }
+    }
+
+    private fun chooseFolder(k: MediaFolders.Kind) {
+        val volumes = Storage.volumes(this)
+        val def = folders.default(k)
+        val dirs = listOf(def) + volumes.map { v -> if (v.appDirOnly) File(v.appDir, "${MediaFoldersCore.BASE}/${k.sub}") else MediaFoldersCore.onVolume(v.root, k.sub) }
+        val options = listOf(getString(R.string.lib_folder_default) to def.path) + volumes.mapIndexed { i, v ->
+            v.label to dirs[i + 1].path + " · " + sizeText(v.free) + if (v.appDirOnly) " · " + getString(R.string.lib_folder_app_only) else ""
+        }
+        val current = folders.current(k).path
+        design.choose(folderTitle(k), options, dirs.indexOfFirst { it.path == current }, getString(R.string.lib_folder_note)) { i ->
+            val dir = dirs[i]
+            val needs = getExternalFilesDirs(null).filterNotNull().none { dir.path.startsWith(it.path) }
+            if (!needs || Storage.hasAccess(this)) setFolder(k, if (i == 0) null else dir)
+            else { pendingFolder = k to dir; design.snackbar(getString(R.string.lib_folder_access, dir.path), long = true); Storage.requestAccess(this) }
+        }
+    }
+
+    /** [dir] null: back to the default. */
+    private fun setFolder(k: MediaFolders.Kind, dir: File?) {
+        val target = dir ?: folders.default(k)
+        if (!target.isDirectory && !target.mkdirs()) { design.snackbar(getString(R.string.lib_folder_cant, target.path), long = true); return }
+        val before = cfg.mediaFolder(k.key)
+        cfg.setMediaFolder(k.key, dir?.path)
+        if (folders.dirs().conflict() != null) {
+            cfg.setMediaFolder(k.key, before)
+            design.snackbar(getString(R.string.lib_folder_clash), long = true); return
+        }
+        if (ServerService.running) ServerService.restart(this)
+        design.snackbar(getString(R.string.lib_folder_set, target.path), long = true)
+        drawSettings()
+    }
+
+    private fun tmdbSheet() {
+        val s = design.sheet(getString(R.string.lib_tmdb), getString(R.string.lib_tmdb_sheet))
+        val f = design.field(s.body, getString(R.string.lib_tmdb_key), cfg.tmdbKey, secret = true, mono = true)
+        s.actions(getString(R.string.common_save)) {
+            val key = f.value.trim()
+            cfg.tmdbKey = key
+            drawSettings()
+            if (key.isNotEmpty()) background({ Tmdb.test(key) }) { r ->
+                r.onSuccess { design.snackbar(getString(R.string.lib_tmdb_works, it)) }
+                r.onFailure { design.snackbar(getString(R.string.lib_tmdb_failed, it.message ?: it.javaClass.simpleName), long = true) }
+            }
+            true
+        }
+        s.show()
     }
 
     private fun subtitleSheet() {

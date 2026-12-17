@@ -18,7 +18,7 @@ class Organizer(
     private val paths: Paths,
     private val cfg: Config,
     private val stremio: Stremio,
-    private val mediaRoot: () -> File,
+    private val mediaDirs: () -> MediaDirs,
 ) {
     private val stateFile = File(paths.root, "organizer.json")
     private val lock = Any()
@@ -28,7 +28,10 @@ class Organizer(
     /** A file that belongs to a Discover request, with what was asked for. */
     data class Tracked(val identity: Identity, val requestId: String)
 
-    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>)
+    /** [bySource]: each file filed in this run, by its download path, with its library-relative destination. */
+    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>, val bySource: Map<String, String> = emptyMap(), val errors: List<String> = emptyList())
+
+    fun reviewCount(): Int = synchronized(lock) { load().optJSONArray("review")?.length() ?: 0 }
 
     // --- state --------------------------------------------------------------------------
 
@@ -56,19 +59,19 @@ class Organizer(
     fun qualities(): JSONObject = synchronized(lock) { load().optJSONObject("quality") ?: JSONObject() }
 
     fun libraryCounts(): JSONObject {
-        val root = mediaRoot()
-        fun count(top: String) = File(root, top).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.size ?: 0
-        return JSONObject().put("movies", count(OrganizerCore.MOVIES)).put("shows", count(OrganizerCore.SHOWS))
-            .put("free", root.usableSpace).put("root", root.path)
+        val d = mediaDirs()
+        fun count(dir: File) = dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.size ?: 0
+        return JSONObject().put("movies", count(d.movies)).put("shows", count(d.shows))
+            .put("free", d.movies.usableSpace).put("root", d.base.path)
     }
 
     // --- the library as the planner sees it -----------------------------------------------
 
-    private inner class DiskLibrary(private val root: File, private val quality: JSONObject) : OrganizerCore.Library {
-        override fun size(path: String) = File(root, path).takeIf { it.isFile }?.length()
-        override fun folders(top: String) = File(root, top).list()?.filter { !it.startsWith(".") && File(root, "$top/$it").isDirectory }.orEmpty()
+    private inner class DiskLibrary(private val d: MediaDirs, private val quality: JSONObject) : OrganizerCore.Library {
+        override fun size(path: String) = d.lib(path).takeIf { it.isFile }?.length()
+        override fun folders(top: String) = d.libTop(top).let { dir -> dir.list()?.filter { !it.startsWith(".") && File(dir, it).isDirectory }.orEmpty() }
         override fun video(folder: String, base: String): String? =
-            File(root, folder).list()?.firstOrNull { MediaNameCore.isVideo(it) && it.substringBeforeLast('.') == base }?.let { "$folder/$it" }
+            d.lib(folder).list()?.firstOrNull { MediaNameCore.isVideo(it) && it.substringBeforeLast('.') == base }?.let { "$folder/$it" }
         override fun quality(path: String) = if (quality.has(path)) quality.optInt(path) else null
     }
 
@@ -85,60 +88,69 @@ class Organizer(
     }
 
     private fun runLocked(dryRun: Boolean, busy: Set<String>, tracked: Map<String, Tracked>, beforeMove: (File) -> Unit): Result {
-        val root = mediaRoot()
-        val downloads = File(root, "Downloads")
+        val dirs = mediaDirs()
         val state = load()
         val done = state.obj("done")
         val qualities = state.obj("quality")
         val lookups = state.obj("lookups")
-        val lib = DiskLibrary(root, qualities)
+        val lib = DiskLibrary(dirs, qualities)
         val now = System.currentTimeMillis()
 
-        val videos = mutableListOf<File>(); val subs = mutableListOf<File>()
-        walk(downloads, videos, subs)
-        fun rel(f: File) = f.path.removePrefix(downloads.path).trimStart('/')
-        val subsByRel = subs.associateBy(::rel)
-        val videosPerRoot = videos.groupingBy { rel(it).substringBefore('/', "") }.eachCount()
+        // Each download folder on its own: paths are relative to it, so a torrent's top folder stays its root.
+        data class Found(val file: File, val rel: String, val hint: String?, val subs: Map<String, File>, val videosInRoot: Int)
+        val found = mutableListOf<Found>()
+        val roots = dirs.scanRoots()
+        val kindDirs = roots.filter { it.second != null }.map { it.first.absoluteFile.normalize() }.toSet()
+        for ((dir, hint) in roots) {
+            val videos = mutableListOf<File>(); val subs = mutableListOf<File>()
+            walk(dir, videos, subs, skip = if (hint == null) kindDirs else emptySet())
+            fun rel(f: File) = f.path.removePrefix(dir.path).trimStart('/')
+            val subsByRel = subs.associateBy(::rel)
+            val perRoot = videos.groupingBy { rel(it).substringBefore('/', "") }.eachCount()
+            for (v in videos) found += Found(v, rel(v), hint, subsByRel, perRoot[rel(v).substringBefore('/', "")] ?: 1)
+        }
 
         val plans = mutableListOf<OrganizerCore.Plan>()
         val items = JSONArray()
         val review = JSONArray()
         val imported = mutableListOf<String>()
+        val bySource = LinkedHashMap<String, String>()
+        val errors = mutableListOf<String>()
         val runId = now.toString(36)
         val stillThere = HashSet<String>()
 
-        for (f in videos) {
-            val r = rel(f)
-            val key = "$r|${f.length()}"
-            stillThere += r
+        for (fd in found) {
+            val f = fd.file; val r = fd.rel
+            val key = "${f.path}|${f.length()}"
+            stillThere += f.path
             if (done.has(key)) continue
             if (f.path in busy || busy.any { f.path.startsWith("$it/") }) continue
             val t = tracked[f.path]
             // Untracked files may still be written by something else: wait until they have been quiet for two minutes.
             if (t == null && now - f.lastModified() < 120_000) continue
-            var candidate = OrganizerCore.Candidate(r, f.length(), request = t?.identity)
+            var candidate = OrganizerCore.Candidate(r, f.length(), request = t?.identity, hint = fd.hint)
             if (t == null && cfg.organizeLookup) candidate = candidate.copy(lookup = lookup(candidate, lookups))
             val plan = OrganizerCore.plan(candidate, lib)
             plans += plan
             if (dryRun) continue
             when (plan.action) {
                 Action.IMPORT, Action.UPGRADE -> {
-                    val item = runCatching { place(f, plan, root, runId, subsByRel, rel(f), videosPerRoot[r.substringBefore('/', "")] ?: 1, beforeMove) }
-                        .getOrElse { e -> log.add("Could not file ${f.name}: ${e.message}"); null } ?: continue
-                    items.put(item); imported += plan.destination!!
+                    val item = runCatching { place(f, plan, dirs, runId, fd.subs, r, fd.videosInRoot, beforeMove) }
+                        .getOrElse { e -> log.add("Could not file ${f.name}: ${e.message}"); errors += "${f.name}: ${e.message}"; null } ?: continue
+                    items.put(item); imported += plan.destination!!; bySource[f.path] = plan.destination
                     qualities.put(plan.destination, plan.quality.score)
                     done.put(key, plan.destination)
                     log.add("${if (plan.action == Action.UPGRADE) "Upgraded" else "Added"} ${plan.destination}")
                 }
                 Action.DUPLICATE, Action.LOWER, Action.SAMPLE -> done.put(key, plan.action.name.lowercase())
-                Action.EXISTS, Action.REVIEW -> review.put(reviewJson(r, f.length(), plan))
+                Action.EXISTS, Action.REVIEW -> review.put(reviewJson(f.path, f.length(), plan, fd.hint))
             }
         }
         if (!dryRun) {
             // Review entries for files that were dealt with or deleted go away.
             state.put("review", review)
             // Forget what is no longer in Downloads, so the state doesn't grow forever.
-            done.keys().asSequence().toList().filter { it.substringBeforeLast('|') !in stillThere && !File(downloads, it.substringBeforeLast('|')).exists() }.forEach { done.remove(it) }
+            done.keys().asSequence().toList().filter { k -> k.substringBeforeLast('|').let { it !in stillThere && !(it.startsWith("/") && File(it).exists()) } }.forEach { done.remove(it) }
             if (items.length() > 0) {
                 val runs = state.arr("runs")
                 runs.put(JSONObject().put("id", runId).put("at", now).put("items", items))
@@ -146,14 +158,14 @@ class Organizer(
             }
             state.put("lastRun", now).remove("lastError")
             save(state)
-            if (cfg.organizeMethod == "move") cleanEmpty(downloads)
-            purgeTrash(root)
+            if (cfg.organizeMethod == "move") for ((dir, _) in roots) cleanEmpty(dir, kindDirs)
+            purgeTrash(dirs)
         }
-        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported)
+        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported, bySource, errors)
     }
 
-    private fun reviewJson(path: String, size: Long, plan: OrganizerCore.Plan) = JSONObject()
-        .put("id", Integer.toHexString(path.hashCode())).put("path", path).put("size", size).put("reason", plan.reason)
+    private fun reviewJson(path: String, size: Long, plan: OrganizerCore.Plan, hint: String?) = JSONObject()
+        .put("id", Integer.toHexString(path.hashCode())).put("path", path).put("hint", hint ?: JSONObject.NULL).put("size", size).put("reason", plan.reason)
         .put("action", plan.action.name.lowercase()).put("replaces", plan.replaces ?: JSONObject.NULL)
         .put("guess", plan.identity?.let { identityJson(it) } ?: JSONObject.NULL)
 
@@ -164,7 +176,8 @@ class Organizer(
     private fun lookup(c: OrganizerCore.Candidate, cache: JSONObject): Identity? {
         val parsed = MediaNameCore.parse(c.name, c.parentName, c.grandparentName)
         val guess = OrganizerCore.identify(c, parsed) ?: return null
-        val key = guess.type + ":" + MediaNameCore.normalize(guess.name) + ":" + (guess.year ?: "")
+        // Misses are remembered too: a new TMDB key gets its own entries, so earlier misses are tried again.
+        val key = (if (cfg.tmdbKey.isNotBlank()) "tmdb:" else "") + guess.type + ":" + MediaNameCore.normalize(guess.name) + ":" + (guess.year ?: "")
         val hit = cache.optJSONObject(key)
         val meta = if (hit != null) hit.takeIf { it.has("id") } else {
             val m = runCatching { stremio.identify(guess.name, guess.year, guess.type) }.getOrNull()
@@ -175,14 +188,15 @@ class Organizer(
     }
 
     /** Puts one file (and its subtitles) in the library; returns the journal entry. */
-    private fun place(src: File, plan: OrganizerCore.Plan, root: File, runId: String, subs: Map<String, File>, srcRel: String, videosInRoot: Int, beforeMove: (File) -> Unit): JSONObject {
-        val dest = File(root, plan.destination!!)
+    private fun place(src: File, plan: OrganizerCore.Plan, dirs: MediaDirs, runId: String, subs: Map<String, File>, srcRel: String, videosInRoot: Int, beforeMove: (File) -> Unit): JSONObject {
+        val dest = dirs.lib(plan.destination!!)
         dest.parentFile!!.mkdirs()
         val item = JSONObject().put("source", src.path).put("dest", dest.path).put("action", plan.action.name.lowercase())
         if (plan.action == Action.UPGRADE && plan.replaces != null) {
-            val old = File(root, plan.replaces)
+            val old = dirs.lib(plan.replaces)
             if (old.isFile) {
-                val trash = File(root, ".aurel-trash/$runId/${plan.replaces}")
+                // Next to the library folder it came from, so setting it aside is a rename on the same drive.
+                val trash = File(dirs.libTop(plan.replaces.substringBefore('/')), ".aurel-trash/$runId/${plan.replaces.substringAfter('/')}")
                 trash.parentFile!!.mkdirs()
                 if (!old.renameTo(trash)) throw java.io.IOException("could not set aside ${old.name}")
                 item.put("trash", trash.path).put("replaced", old.path)
@@ -212,14 +226,30 @@ class Organizer(
             copy(src, dest); return "copy"
         }
         if (method == "copy") { copy(src, dest); return "copy" }
+        // To another drive it is a copy: check the space before the torrent is taken away, so a failed move loses nothing.
+        val otherDrive = runCatching { Os.stat(src.path).st_dev != Os.stat(dest.parentFile!!.path).st_dev }.getOrDefault(false)
+        if (otherDrive) {
+            val free = dest.parentFile!!.usableSpace
+            if (free < src.length() + (64L shl 20))
+                throw java.io.IOException("not enough space in ${dest.parentFile!!.path}: needs ${DownloadsCore.sizeText(src.length())}, ${DownloadsCore.sizeText(free)} free")
+        }
         beforeMove(src)
-        if (src.renameTo(dest)) return "move"
+        val size = src.length()
+        if (src.renameTo(dest)) {
+            if (dest.length() != size) throw java.io.IOException("${dest.name} has the wrong size after moving")
+            return "move"
+        }
+        // Another drive: copy, check, and only then delete the download.
         copy(src, dest)
         if (!src.delete()) log.add("Copied ${src.name} but could not delete the original")
         return "move"
     }
 
     private fun copy(src: File, dest: File) {
+        // Never start a copy that can't finish: keep 64 MB spare on the target drive.
+        val free = dest.parentFile!!.usableSpace
+        if (free < src.length() + (64L shl 20))
+            throw java.io.IOException("not enough space in ${dest.parentFile!!.path}: needs ${DownloadsCore.sizeText(src.length())}, ${DownloadsCore.sizeText(free)} free")
         val part = File(dest.parentFile, ".${dest.name}.aurel-part")
         FileInputStream(src).channel.use { input ->
             FileOutputStream(part).channel.use { out ->
@@ -227,17 +257,18 @@ class Organizer(
                 while (pos < size) pos += input.transferTo(pos, minOf(64L shl 20, size - pos), out)
             }
         }
+        if (part.length() != src.length()) { part.delete(); throw java.io.IOException("copy of ${src.name} is incomplete (disk full?)") }
         part.setLastModified(src.lastModified())
         if (!part.renameTo(dest)) { part.delete(); throw java.io.IOException("could not write ${dest.name}") }
     }
 
-    private fun walk(dir: File, videos: MutableList<File>, subs: MutableList<File>, depth: Int = 0) {
+    private fun walk(dir: File, videos: MutableList<File>, subs: MutableList<File>, depth: Int = 0, skip: Set<File> = emptySet()) {
         if (depth > 6) return
         val list = dir.listFiles() ?: return
         val names = list.map { it.name }.toSet()
         for (f in list) {
             if (f.name.startsWith(".")) continue
-            if (f.isDirectory) { walk(f, videos, subs, depth + 1); continue }
+            if (f.isDirectory) { if (f.absoluteFile.normalize() !in skip) walk(f, videos, subs, depth + 1, skip); continue }
             if (f.name.endsWith(".!qB") || f.name.endsWith(".part") || "${f.name}.aria2" in names) continue
             if (MediaNameCore.isVideo(f.name)) videos += f else if (MediaNameCore.isSubtitle(f.name)) subs += f
         }
@@ -246,8 +277,9 @@ class Organizer(
     private val JUNK = setOf("nfo", "txt", "jpg", "jpeg", "png", "url", "sfv", "md5", "exe", "lnk", "website", "html", "htm", "srr")
 
     /** After moving: torrent folders left with only junk (nfo, screenshots, samples) are deleted. */
-    private fun cleanEmpty(downloads: File) {
+    private fun cleanEmpty(downloads: File, keep: Set<File>) {
         for (d in downloads.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty()) {
+            if (d.absoluteFile.normalize() in keep || keep.any { it.path.startsWith(d.absoluteFile.normalize().path + "/") }) continue
             val all = d.walkTopDown().filter { it.isFile }.toList()
             if (all.isNotEmpty() && all.any { MediaNameCore.extension(it.name) !in JUNK && !Regex("(?i)sample").containsMatchIn(it.path.removePrefix(d.path)) }) continue
             if (all.any { it.name.endsWith(".!qB") || it.name.endsWith(".aria2") }) continue
@@ -255,9 +287,9 @@ class Organizer(
         }
     }
 
-    private fun purgeTrash(root: File) {
+    private fun purgeTrash(d: MediaDirs) {
         val cutoff = System.currentTimeMillis() - 7L * 86_400_000
-        File(root, ".aurel-trash").listFiles()?.filter { (it.name.toLongOrNull(36) ?: 0) < cutoff }?.forEach { it.deleteRecursively() }
+        for (root in listOf(d.movies, d.shows, d.base)) File(root, ".aurel-trash").listFiles()?.filter { (it.name.toLongOrNull(36) ?: 0) < cutoff }?.forEach { it.deleteRecursively() }
     }
 
     // --- undo, review ---------------------------------------------------------------------
@@ -289,8 +321,8 @@ class Organizer(
         run.put("undone", true)
         val done = state.obj("done")
         val dests = (0 until items.length()).map { items.getJSONObject(it).getString("dest") }.toSet()
-        val root = mediaRoot().path
-        done.keys().asSequence().toList().filter { k -> done.optString(k).let { v -> "$root/$v" in dests } }.forEach { done.remove(it) }
+        val d = mediaDirs()
+        done.keys().asSequence().toList().filter { k -> done.optString(k).let { v -> v.contains('/') && d.lib(v).path in dests } }.forEach { done.remove(it) }
         save(state)
         log.add("Undid run $runId ($n files)")
         n
@@ -302,18 +334,21 @@ class Organizer(
         val review = state.arr("review")
         val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: throw IllegalArgumentException("That file is no longer waiting")
         val entry = review.getJSONObject(idx)
-        val root = mediaRoot()
-        val f = File(File(root, "Downloads"), entry.getString("path"))
+        val dirs = mediaDirs()
+        val path = entry.getString("path")
+        val f = if (path.startsWith("/")) File(path) else File(dirs.downloads, path)
         if (!f.isFile) { review.remove(idx); save(state); throw IllegalArgumentException("The file is gone") }
         val qualities = state.obj("quality")
-        val plan = OrganizerCore.planManual(OrganizerCore.Candidate(entry.getString("path"), f.length()), identity, DiskLibrary(root, qualities), replace)
+        // Relative to the folder above the file's own, so the planner still sees the torrent folder's name.
+        val above = f.parentFile!!.parentFile ?: f.parentFile!!
+        val rel = f.path.removePrefix(above.path).trimStart('/')
+        val plan = OrganizerCore.planManual(OrganizerCore.Candidate(rel, f.length()), identity, DiskLibrary(dirs, qualities), replace)
         if (plan.action !in setOf(Action.IMPORT, Action.UPGRADE)) throw IllegalArgumentException(plan.reason)
         val runId = System.currentTimeMillis().toString(36)
         val subs = mutableListOf<File>(); walk(f.parentFile!!, mutableListOf(), subs)
-        val downloads = File(root, "Downloads")
-        val item = place(f, plan, root, runId, subs.associateBy { it.path.removePrefix(downloads.path).trimStart('/') }, entry.getString("path"), 1, beforeMove)
+        val item = place(f, plan, dirs, runId, subs.associateBy { it.path.removePrefix(above.path).trimStart('/') }, rel, 1, beforeMove)
         qualities.put(plan.destination, plan.quality.score)
-        state.obj("done").put("${entry.getString("path")}|${f.length()}", plan.destination)
+        state.obj("done").put("${f.path}|${f.length()}", plan.destination)
         review.remove(idx)
         state.arr("runs").put(JSONObject().put("id", runId).put("at", System.currentTimeMillis()).put("items", JSONArray().put(item)))
         save(state)
