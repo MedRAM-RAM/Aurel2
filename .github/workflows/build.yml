@@ -97,16 +97,18 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           ls -l out
 
-      - name: Publish pre-release
+      # Pushes to main are stable releases; every other branch publishes a pre-release.
+      - name: Publish release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.apk.outputs.version }}
         run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then kind="--latest"; flag="--prerelease=false"; else kind="--prerelease"; flag="--prerelease"; fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
-            gh release edit "$TAG" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --notes-file RELEASE_NOTES.md "$flag"
           else
-            gh release create "$TAG" out/* --prerelease --target "$GITHUB_SHA" \
+            gh release create "$TAG" out/* $kind --target "$GITHUB_SHA" \
               --title "Aurel ${{ steps.apk.outputs.version }}" --notes-file RELEASE_NOTES.md
           fi
