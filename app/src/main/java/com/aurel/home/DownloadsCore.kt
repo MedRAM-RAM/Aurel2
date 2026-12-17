@@ -164,7 +164,7 @@ object DownloadsCore {
 
     /** What the user can set when adding. Folders are as the clients see them ("/media/Downloads/…"). */
     data class AddOptions(
-        val dir: String = DEFAULT_DIR,
+        val dir: String = AUTO_DIR,
         /** File name for a single direct download; empty keeps the server's. */
         val out: String = "",
         /** Connections per server for direct downloads. */
@@ -184,7 +184,20 @@ object DownloadsCore {
     )
 
     const val DEFAULT_DIR = "/media/Downloads"
-    val FOLDERS = listOf("/media/Downloads", "/media/Downloads/Movies", "/media/Downloads/Series", "/media/Downloads/Files", "/media/Downloads/Music")
+    /** Movies or Shows, guessed from the name before the download starts. */
+    const val AUTO_DIR = "auto"
+    val FOLDERS = listOf(AUTO_DIR, MediaFoldersCore.GUEST_DL_MOVIES, MediaFoldersCore.GUEST_DL_SHOWS, "/media/Downloads", "/media/Downloads/Files", "/media/Downloads/Music")
+
+    /**
+     * The folder for a download named [name]: the one picked, or with [AUTO_DIR] Downloads/Shows for an episode or a season,
+     * Downloads/Movies for any other torrent or video, Downloads for everything else.
+     */
+    fun dirFor(dir: String, name: String, torrent: Boolean): String {
+        if (dir != AUTO_DIR) return cleanDir(dir)
+        val video = MediaNameCore.isVideo(name)
+        if (!torrent && !video) return DEFAULT_DIR
+        return MediaFoldersCore.guestFor(MediaFoldersCore.kindOf(if (video) name.substringBeforeLast('.') else name))
+    }
 
     /** Only places under the media folder; anything else (".." included) becomes the default. */
     fun cleanDir(dir: String): String {

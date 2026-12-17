@@ -15,6 +15,15 @@ class OrganizerCoreTest {
     }
     private val GB = 1L shl 30
 
+    @Test fun showsFolderNeverFilesAMovie() {
+        val p = OrganizerCore.plan(Candidate("Some.Show.2019.1080p/Some.Show.2019.1080p.mkv", GB, hint = "series"), FakeLib())
+        assertEquals(OrganizerCore.Action.REVIEW, p.action)
+        val ep = OrganizerCore.plan(Candidate("Some.Show.S01E02.1080p.mkv", GB, hint = "series"), FakeLib())
+        assertEquals("Shows/Some Show/Season 01/Some Show S01E02.mkv", ep.destination)
+        val movie = OrganizerCore.plan(Candidate("Arrival.2016.1080p/Arrival.2016.1080p.mkv", GB, hint = "movie"), FakeLib())
+        assertEquals("Movies/Arrival (2016)/Arrival (2016).mkv", movie.destination)
+    }
+
     @Test fun requestedMovieGetsExactFolder() {
         val req = Identity("movie", "Dune: Part Two", 2024, "tt15239678")
         val p = OrganizerCore.plan(Candidate("Dune.Part.Two.2024.1080p.WEB-DL/Dune.Part.Two.2024.1080p.WEB-DL.mkv", 3 * GB, req), FakeLib())

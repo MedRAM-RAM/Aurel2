@@ -16,8 +16,12 @@ import java.net.URLEncoder
 interface TorrentClient {
     val id: String
     fun running(): Boolean
-    /** Adds a magnet or a link; [fileIdx] limits a multi-file torrent to that file. Returns the client's id for it. */
-    fun add(link: String, infoHash: String?, fileIdx: Int?): String
+    /** Adds a magnet or a link into [dir] (a guest path); [fileIdx] limits a multi-file torrent to that file. Returns the client's id for it. */
+    fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String = TorrentClients.SAVE_DIR): String
+    /** Checks every piece of a finished torrent against its hashes again (qBittorrent); a no-op where pieces are checked as they arrive. */
+    fun recheck(t: Torrent) {}
+    fun pause(t: Torrent)
+    fun resume(t: Torrent)
     fun list(): List<Torrent>
     /** Leaves only [fileIdx] selected once the torrent's metadata is in; true when done. */
     fun selectOnly(t: Torrent, fileIdx: Int): Boolean
@@ -85,6 +89,11 @@ object TorrentClients {
         } finally { c.disconnect() }
     }
 
+    /** Asks qBittorrent to add the default trackers to every torrent (also those added from .torrent files). Best effort. */
+    internal fun qbitTrackers(base: String) {
+        runCatching { request("$base/app/setPreferences", form("json" to JSONObject().put("add_trackers_enabled", true).put("add_trackers", TrackersCore.qbitList()).toString())) }
+    }
+
     internal fun form(vararg pairs: Pair<String, String>) = pairs.joinToString("&") { "${URLEncoder.encode(it.first, "UTF-8")}=${URLEncoder.encode(it.second, "UTF-8")}" }
 }
 
@@ -93,9 +102,10 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
 
     override fun running() = runCatching { TorrentClients.request("$base/app/version", timeoutMs = 2000) }.isSuccess
 
-    override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
+    override fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String): String {
+        TorrentClients.qbitTrackers(base)
         val answer = TorrentClients.request("$base/torrents/add", TorrentClients.form(
-            "urls" to link, "savepath" to TorrentClients.SAVE_DIR, "category" to "aurel", "tags" to "aurel",
+            "urls" to TrackersCore.withTrackers(link), "savepath" to dir, "category" to "aurel", "tags" to "aurel",
             // A single episode from a season pack: stop before downloading anything, choose the file, then start.
             "paused" to (fileIdx != null).toString(), "stopped" to (fileIdx != null).toString(),
         ))
@@ -135,6 +145,18 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
         return true
     }
 
+    override fun pause(t: Torrent) {
+        // qBittorrent 5 renamed pause to stop; older versions only know pause.
+        runCatching { TorrentClients.request("$base/torrents/stop", TorrentClients.form("hashes" to t.key)) }
+            .onFailure { TorrentClients.request("$base/torrents/pause", TorrentClients.form("hashes" to t.key)) }
+    }
+
+    override fun resume(t: Torrent) = start(t)
+
+    override fun recheck(t: Torrent) {
+        TorrentClients.request("$base/torrents/recheck", TorrentClients.form("hashes" to t.key))
+    }
+
     private fun start(t: Torrent) {
         // qBittorrent 5 renamed resume to start; older versions only know resume.
         runCatching { TorrentClients.request("$base/torrents/start", TorrentClients.form("hashes" to t.key)) }
@@ -170,8 +192,8 @@ class Aria2(private val alpineRoot: File, private val url: String = "http://127.
 
     override fun running() = runCatching { call("aria2.getVersion") }.isSuccess
 
-    override fun add(link: String, infoHash: String?, fileIdx: Int?): String {
-        val options = JSONObject().put("dir", TorrentClients.SAVE_DIR)
+    override fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String): String {
+        val options = JSONObject().put("dir", dir).put("bt-tracker", TrackersCore.ariaList())
         if (fileIdx != null) options.put("select-file", (fileIdx + 1).toString())
         return call("aria2.addUri", JSONArray().put(link), options) as String
     }
@@ -200,6 +222,9 @@ class Aria2(private val alpineRoot: File, private val url: String = "http://127.
                 o.optString("status"), total, speed, if (speed > 0) (total - done) / speed else -1, files, !metaOnly && total > 0)
         }
     }
+
+    override fun pause(t: Torrent) { call("aria2.forcePause", t.key) }
+    override fun resume(t: Torrent) { call("aria2.unpause", t.key) }
 
     /** aria2 selects files when the torrent is added ([add]'s select-file). */
     override fun selectOnly(t: Torrent, fileIdx: Int) = true

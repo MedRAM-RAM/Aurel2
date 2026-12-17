@@ -3,6 +3,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.9.0
+
+The three development lines merged into one stable release: monitored shows and automatic app updates (1.8), Trakt, Discover rows, widget, backup (1.4-1.7), separate media folders, piece verification, TMDB matching.
+
 ## 1.7.0
 
 Suggested download limits, feedback with device details.
