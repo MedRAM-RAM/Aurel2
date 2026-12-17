@@ -22,6 +22,16 @@ class TitleActivity : MobileActivity() {
     private var tracked: JSONObject? = null
     private var inLibraryEpisodes: Set<String> = emptySet()
     private lateinit var seriesBox: LinearLayout
+    private var laterButton: UiButton? = null
+
+    private fun toggleLater() {
+        val cfg = Config(this)
+        val now = DiscoverCore.toggle(cfg.watchLater, StremioCore.MetaPreview(id, type, name, year.takeIf { it > 0 }, poster.takeIf { it.startsWith("http") }, null))
+        cfg.watchLater = now
+        val on = now.any { it.id == id }
+        laterButton?.text = getString(if (on) R.string.title_later_remove else R.string.title_later_add)
+        design.snackbar(getString(if (on) R.string.title_later_added else R.string.title_later_removed))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +83,16 @@ class TitleActivity : MobileActivity() {
             content.addView(design.text(it, TypeStyle.BodyMedium, p.onSurfaceVariant))
         }
         year = meta.optInt("year", year); name = meta.optString("name", name); poster = meta.optString("poster").ifEmpty { poster }
+        val saved = Config(this).watchLater
+        val later = design.button(getString(if (saved.any { it.id == id }) R.string.title_later_remove else R.string.title_later_add), ButtonKind.Outlined, Icon.Bookmark) { toggleLater() }
+        laterButton = later
+        val trailer = meta.optString("trailer").takeIf { it.startsWith("https://") }
+        val actions = design.row()
+        actions.addView(later, design.lp(0, -2, 1f, end = if (trailer != null) Space.SM else 0))
+        if (trailer != null) actions.addView(design.button(getString(R.string.title_trailer), ButtonKind.Outlined, Icon.Play) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(trailer))) }
+        }, design.lp(0, -2, 1f))
+        content.addView(actions, design.lp(top = Space.LG))
         if (!series) {
             content.addView(design.button(getString(R.string.title_download_best), ButtonKind.Filled, Icon.Plus, large = true) { best(null, null, false) }, design.lp(top = Space.LG))
             content.addView(design.button(getString(R.string.title_choose_stream), ButtonKind.Tonal, Icon.Tune) { pick(null, null, false) }, design.lp(top = Space.SM))

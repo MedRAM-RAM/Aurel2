@@ -63,6 +63,79 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("remove_finished", false)
         set(v) = prefs.edit().putBoolean("remove_finished", v).apply()
 
+    /** The settings a backup may save (see [BackupCore]). */
+    fun backupValues(): Map<String, Any?> = prefs.all
+
+    fun restore(values: Map<String, Any>) {
+        val e = prefs.edit()
+        for ((k, v) in values) when (v) {
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            is String -> e.putString(k, v)
+        }
+        e.apply()
+    }
+
+    fun secret(name: String): String = secrets.get(name).orEmpty()
+    fun putSecret(name: String, value: String) { if (value.isEmpty()) secrets.remove(name) else secrets.put(name, value) }
+
+    /** Client ID of the user's own Trakt application; empty when Trakt is not set up. */
+    var traktClientId: String
+        get() = prefs.getString("trakt_client_id", "")!!
+        set(v) = prefs.edit().putString("trakt_client_id", v.trim()).apply()
+
+    var traktUser: String
+        get() = prefs.getString("trakt_user", "")!!
+        set(v) = prefs.edit().putString("trakt_user", v).apply()
+
+    /** Epoch milliseconds when the Trakt access token expires. */
+    var traktExpires: Long
+        get() = prefs.getLong("trakt_expires", 0)
+        set(v) = prefs.edit().putLong("trakt_expires", v).apply()
+
+    /** PKCE verifier, state and redirect of a sign-in that is under way. */
+    var traktPending: String
+        get() = prefs.getString("trakt_pending", "")!!
+        set(v) = prefs.edit().putString("trakt_pending", v).apply()
+
+    /** Trending, Coming soon and Recommended rows in Discover. */
+    var traktShelves: Boolean
+        get() = prefs.getBoolean("trakt_shelves", true)
+        set(v) = prefs.edit().putBoolean("trakt_shelves", v).apply()
+
+    /** Download what is added to the private Trakt list called "Download". */
+    var traktAuto: Boolean
+        get() = prefs.getBoolean("trakt_auto", false)
+        set(v) = prefs.edit().putBoolean("trakt_auto", v).apply()
+
+    var traktListSlug: String
+        get() = prefs.getString("trakt_list_slug", "")!!
+        set(v) = prefs.edit().putString("trakt_list_slug", v).apply()
+
+    /** IMDb ids of Download-list titles already started, and how many times each failed (JSON). */
+    var traktHandled: String
+        get() = prefs.getString("trakt_handled", "[]")!!
+        set(v) = prefs.edit().putString("trakt_handled", v).apply()
+
+    var traktTries: String
+        get() = prefs.getString("trakt_tries", "{}")!!
+        set(v) = prefs.edit().putString("trakt_tries", v).apply()
+
+    /** Tell Trakt about films and episodes watched in other players on this phone. */
+    var traktScrobble: Boolean
+        get() = prefs.getBoolean("trakt_scrobble", true)
+        set(v) = prefs.edit().putBoolean("trakt_scrobble", v).apply()
+
+    /** Recent Discover searches, newest first (see [DiscoverCore.remember]). */
+    var searchHistory: List<String>
+        get() = DiscoverCore.historyFromJson(prefs.getString("search_history", null))
+        set(v) = prefs.edit().putString("search_history", DiscoverCore.historyToJson(v)).apply()
+
+    /** Titles saved for later without downloading them. */
+    var watchLater: List<StremioCore.MetaPreview>
+        get() = DiscoverCore.watchLaterFromJson(prefs.getString("watch_later", null))
+        set(v) = prefs.edit().putString("watch_later", DiscoverCore.watchLaterToJson(v)).apply()
+
     /** Subtitle languages to fetch from subtitle addons after organizing, e.g. "ara,eng"; empty for none. */
     var subtitleLangs: String
         get() = prefs.getString("subtitle_langs", "")!!
