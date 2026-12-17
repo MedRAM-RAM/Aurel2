@@ -1,5 +1,6 @@
-What's new in 1.5.0
+What's new in 1.8.0
 
-- Automatic app updates. Aurel checks for a new version every six hours in the background and downloads it on the network you choose (Settings, App updates: off, Wi-Fi only, any network; Wi-Fi only is the default). The download is checked against the release's SHA-256, and the app, version and signing key are verified before it is kept. A notification says it is ready; installing still asks you to confirm, as Android requires.
-- Updates now come from the Aurel2 releases (the app was looking at a different repository, so it never saw them).
-- Monitored shows: a season that is missing completely is first looked for as one season pack, but only if its size fits your limit and it has enough seeders (10 by default; change it, or turn season packs off, under Settings, Library and downloads). Otherwise, and in most cases, the episodes are downloaded one by one, and the pack is looked for again only every six hours.
+- Stable release. Earlier test builds of 1.4 and 1.5 could not be installed over a newer version (Android refuses to go back to a lower version code); this one is numbered above every earlier release, with the same signing key.
+- Monitored shows, like Sonarr: tap Monitor on a show and Aurel reads its episode list every 30 minutes, searches every wanted episode every 15 minutes until a release fits your settings, downloads and files it. Calendar, Wanted, History with a blocklist, Import (from your library or an addon list), quality cutoff with upgrades, and downloads that stall are blocklisted and the next release is tried.
+- A season that is missing completely is looked for as one pack only if its size fits your limit and it has enough seeders (10 by default); otherwise the episodes are downloaded one by one.
+- Automatic app updates: a new version is downloaded in the background (Wi-Fi only by default; Settings, App updates), verified by checksum and signing key, and you confirm the install. Updates are read from this repository's releases.
