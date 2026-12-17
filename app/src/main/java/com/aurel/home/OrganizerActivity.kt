@@ -259,6 +259,7 @@ class OrganizerActivity : MobileActivity() {
             design.choose(getString(R.string.lib_quality), names.map { it to null }, resolutions.indexOf(cfg.streamMaxResolution)) { cfg.streamMaxResolution = resolutions[it]; drawSettings() }
         }.view)
         g.item(design.listRow(Icon.Storage, getString(R.string.lib_max_size), getString(R.string.lib_max_size_body), value = if (cfg.streamMaxSizeGb == 0) getString(R.string.lib_no_limit) else "${cfg.streamMaxSizeGb} GB") { sizeSheet() }.view)
+        g.item(design.listRow(Icon.Sparkle, getString(R.string.lib_suggest), getString(R.string.lib_suggest_body), Trailing.None) { suggest() }.view)
         val clients = listOf("auto", "qbittorrent", "aria2")
         g.item(design.listRow(Icon.Download, getString(R.string.lib_client), null, value = listOf(getString(R.string.lib_client_auto), "qBittorrent", "aria2")[clients.indexOf(cfg.torrentClient).coerceAtLeast(0)]) {
             design.choose(getString(R.string.lib_client), listOf(getString(R.string.lib_client_auto), "qBittorrent", "aria2").map { it to null }, clients.indexOf(cfg.torrentClient)) { cfg.torrentClient = clients[it]; drawSettings() }
@@ -291,6 +292,19 @@ class OrganizerActivity : MobileActivity() {
         g.item(design.listRow(Icon.Clock, getString(R.string.series_set_stall), getString(R.string.series_set_stall_body), value = getString(R.string.series_hours, cfg.seriesStallHours)) {
             design.choose(getString(R.string.series_set_stall), hours.map { getString(R.string.series_hours, it) to null }, hours.indexOf(cfg.seriesStallHours)) { cfg.seriesStallHours = hours[it]; drawSettings() }
         }.view)
+    }
+
+    /** Suggests a resolution and size limit from the screen and the free space, and applies them if the user agrees. */
+    private fun suggest() {
+        val m = resources.displayMetrics
+        background({ MediaHost.root(this).usableSpace }) { r ->
+            val s = QualityCore.suggest(minOf(m.widthPixels, m.heightPixels), r.getOrDefault(0L))
+            val res = if (s.resolution >= 2160) "4K" else "${s.resolution}p"
+            val limit = if (s.maxGb == 0) getString(R.string.lib_no_limit) else "${s.maxGb} GB"
+            design.confirm(getString(R.string.lib_suggest), getString(R.string.lib_suggest_result, res, limit), getString(R.string.lib_suggest_apply)) {
+                cfg.streamMaxResolution = s.resolution; cfg.streamMaxSizeGb = s.maxGb; drawSettings()
+            }
+        }
     }
 
     private fun subtitleSheet() {

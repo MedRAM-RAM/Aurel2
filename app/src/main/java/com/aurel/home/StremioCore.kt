@@ -131,13 +131,13 @@ object StremioCore {
         val id: String, val type: String, val name: String, val year: Int?, val poster: String?, val background: String?,
         val description: String?, val genres: List<String>, val runtime: String?, val videos: List<Video>,
         val rating: String? = null, val released: String? = null, val cast: List<String> = emptyList(),
-        val directors: List<String> = emptyList(), val country: String? = null,
+        val directors: List<String> = emptyList(), val country: String? = null, val trailer: String? = null,
     ) {
         fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name)
             .put("year", year ?: JSONObject.NULL).put("poster", poster ?: JSONObject.NULL).put("background", background ?: JSONObject.NULL)
             .put("description", description ?: JSONObject.NULL).put("genres", JSONArray(genres)).put("runtime", runtime ?: JSONObject.NULL)
             .put("rating", rating ?: JSONObject.NULL).put("released", released ?: JSONObject.NULL).put("cast", JSONArray(cast))
-            .put("directors", JSONArray(directors)).put("country", country ?: JSONObject.NULL)
+            .put("directors", JSONArray(directors)).put("country", country ?: JSONObject.NULL).put("trailer", trailer ?: JSONObject.NULL)
             .put("seasons", JSONArray(videos.map { it.season }.filter { it > 0 }.distinct().sorted().let { s -> if (s.isEmpty()) videos.map { it.season }.distinct() else s }))
             .put("videos", JSONArray(videos.map {
                 JSONObject().put("id", it.id).put("season", it.season).put("episode", it.episode).put("title", it.title).put("released", it.released ?: JSONObject.NULL)
@@ -176,7 +176,7 @@ object StremioCore {
             (m.optJSONArray("genres") ?: m.optJSONArray("genre"))?.strings().orEmpty(), m.optString("runtime").ifEmpty { null }, videos,
             m.optString("imdbRating").ifEmpty { null }, m.optString("released").ifEmpty { null }?.take(10),
             (m.optJSONArray("cast") ?: m.optJSONObject("app_extras")?.optJSONArray("cast"))?.strings().orEmpty(),
-            (m.optJSONArray("director") ?: m.optJSONArray("directors"))?.strings().orEmpty(), m.optString("country").ifEmpty { null },
+            (m.optJSONArray("director") ?: m.optJSONArray("directors"))?.strings().orEmpty(), m.optString("country").ifEmpty { null }, DiscoverCore.trailerUrl(m),
         )
     }
 

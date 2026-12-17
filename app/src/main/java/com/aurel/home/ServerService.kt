@@ -129,6 +129,7 @@ class ServerService : Service() {
             }
         }
         current = this
+        ServerWidget.serverChanged(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -155,7 +156,8 @@ class ServerService : Service() {
         if (current === this) current = null
         installer.shutdownNow()
         scheduler.shutdownNow()
-        worker.execute(::shutdown)
+        val app = applicationContext
+        worker.execute { shutdown(); ServerWidget.serverChanged(app) }
         media?.stop()
         wifiLock?.release()
         wakeLock?.release()
@@ -189,6 +191,7 @@ class ServerService : Service() {
         ownedSupervisor = next
         supervisor = next
         next.start()
+        ServerWidget.serverChanged(applicationContext)
     }
 
     private fun runJob(id: String?, action: String, deleteData: Boolean, deleteLibrary: Boolean) {
