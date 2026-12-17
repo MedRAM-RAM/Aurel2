@@ -263,6 +263,27 @@ class OrganizerActivity : MobileActivity() {
         g.item(design.listRow(Icon.Download, getString(R.string.lib_client), null, value = listOf(getString(R.string.lib_client_auto), "qBittorrent", "aria2")[clients.indexOf(cfg.torrentClient).coerceAtLeast(0)]) {
             design.choose(getString(R.string.lib_client), listOf(getString(R.string.lib_client_auto), "qBittorrent", "aria2").map { it to null }, clients.indexOf(cfg.torrentClient)) { cfg.torrentClient = clients[it]; drawSettings() }
         }.view)
+        drawSeriesSettings()
+    }
+
+    /** Monitored shows: the automatic search and what counts as a good enough release. */
+    private fun drawSeriesSettings() {
+        val g = design.group(settings, getString(R.string.series_set_title))
+        g.item(design.switchRow(Icon.Search, getString(R.string.series_set_auto), getString(R.string.series_set_auto_body), cfg.seriesAuto) { cfg.seriesAuto = it }.row.view)
+        g.item(design.switchRow(Icon.Refresh, getString(R.string.series_set_upgrade), getString(R.string.series_set_upgrade_body), cfg.seriesUpgrade) { cfg.seriesUpgrade = it }.row.view)
+        val cutoffs = listOf(2160, 1080, 720, 480, 0)
+        val names = listOf("4K", "1080p", "720p", "480p", getString(R.string.series_never))
+        g.item(design.listRow(Icon.Video, getString(R.string.series_set_cutoff), getString(R.string.series_set_cutoff_body), value = names[cutoffs.indexOf(cfg.seriesCutoff).coerceAtLeast(1)]) {
+            design.choose(getString(R.string.series_set_cutoff), names.map { it to null }, cutoffs.indexOf(cfg.seriesCutoff)) { cfg.seriesCutoff = cutoffs[it]; drawSettings() }
+        }.view)
+        val seeders = listOf(1, 2, 5, 10, 25)
+        g.item(design.listRow(Icon.Network, getString(R.string.series_set_seeders), getString(R.string.series_set_seeders_body), value = cfg.seriesMinSeeders.toString()) {
+            design.choose(getString(R.string.series_set_seeders), seeders.map { it.toString() to null }, seeders.indexOf(cfg.seriesMinSeeders)) { cfg.seriesMinSeeders = seeders[it]; drawSettings() }
+        }.view)
+        val hours = listOf(2, 6, 12, 24, 48)
+        g.item(design.listRow(Icon.Clock, getString(R.string.series_set_stall), getString(R.string.series_set_stall_body), value = getString(R.string.series_hours, cfg.seriesStallHours)) {
+            design.choose(getString(R.string.series_set_stall), hours.map { getString(R.string.series_hours, it) to null }, hours.indexOf(cfg.seriesStallHours)) { cfg.seriesStallHours = hours[it]; drawSettings() }
+        }.view)
     }
 
     private fun subtitleSheet() {

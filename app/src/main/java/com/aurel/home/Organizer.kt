@@ -52,6 +52,9 @@ class Organizer(
             .put("lastError", s.optString("lastError").ifEmpty { null } ?: JSONObject.NULL)
     }
 
+    /** Quality score of every file Aurel filed, by library-relative path. */
+    fun qualities(): JSONObject = synchronized(lock) { load().optJSONObject("quality") ?: JSONObject() }
+
     fun libraryCounts(): JSONObject {
         val root = mediaRoot()
         fun count(top: String) = File(root, top).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.size ?: 0

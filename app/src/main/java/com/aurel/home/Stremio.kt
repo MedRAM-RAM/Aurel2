@@ -112,8 +112,9 @@ class Stremio(private val paths: Paths) {
         return StremioCore.parseMetas(getJson(StremioCore.resourceUrl(addonUrl, "catalog", type, id, extra))).map { it.copy(type = it.type.ifEmpty { type }) }
     }
 
-    fun meta(type: String, id: String): StremioCore.Meta? {
-        cachedMeta(type, id)?.let { return it }
+    /** A title's details; [fresh] skips the 30-minute cache (the series tracker reads episode lists that way). */
+    fun meta(type: String, id: String, fresh: Boolean = false): StremioCore.Meta? {
+        if (!fresh) cachedMeta(type, id)?.let { return it }
         for (a in active().filter { it.manifest.supports("meta", type, id) }) {
             val m = runCatching { StremioCore.parseMeta(getJson(StremioCore.resourceUrl(a.url, "meta", type, id))) }.getOrNull() ?: continue
             synchronized(metaCache) { metaCache["$type:$id"] = System.currentTimeMillis() to m; if (metaCache.size > 200) metaCache.clear() }

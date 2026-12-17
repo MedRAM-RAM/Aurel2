@@ -16,10 +16,12 @@ import java.util.concurrent.TimeUnit
  * the organizer never has to guess what it is. A background tick (every 10 s) follows the clients;
  * the API serves its snapshot, so polling never waits on the network.
  */
-class MediaEngine(private val ctx: Context, private val paths: Paths, private val apps: Apps, private val alpine: Alpine) {
+class MediaEngine(private val ctx: Context, private val paths: Paths, internal val apps: Apps, internal val alpine: Alpine) {
     private val cfg = Config(ctx)
     val stremio = Stremio(paths)
     val organizer = Organizer(paths, cfg, stremio, ::mediaRoot)
+    /** Monitored series: finds and downloads their episodes on its own (see [SeriesTracker]). */
+    val series = SeriesTracker(this, cfg, stremio, organizer, paths)
     /** The download manager's engine calls (the Downloads screens run them off the UI thread). */
     val downloads by lazy { DownloadHub(apps, alpine, cfg) { File(host(it)) } }
     private val requestsFile = File(paths.root, "requests.json")
@@ -40,7 +42,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
 
     fun stop() {
         ticker?.shutdownNow(); ticker = null
-        work.shutdownNow()
+        work.shutdownNow(); series.stop()
     }
 
     /** The host folder Alpine sees as /media: the shared "Media" library of Jellyfin and the torrent clients. */
@@ -77,6 +79,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         req.optInt("season", -1).takeIf { it >= 0 }, req.optInt("episode", -1).takeIf { it >= 0 }?.let { listOf(it) }.orEmpty(),
     )
 
+    /** The requests as saved: the tracker reads what is downloading. */
+    internal fun requestsSnapshot(): List<JSONObject> = loadRequests()
+
     private fun torrentFor(req: JSONObject, list: List<Torrent> = snapshot): Torrent? {
         val hash = req.optString("infoHash").lowercase()
         return list.firstOrNull { it.client == req.optString("client") && ((hash.isNotEmpty() && it.infoHash?.lowercase() == hash) || it.key == req.optString("key")) }
@@ -95,11 +100,25 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         }
         snapshot = all; clientStates = states
         var newlyComplete = false
+        val failed = mutableListOf<Pair<JSONObject, Torrent?>>()
+        val tickNow = System.currentTimeMillis()
         updateRequests { reqs ->
             for (req in reqs) {
                 val state = req.optString("state")
                 if (state !in setOf("downloading", "downloaded")) continue
-                val t = torrentFor(req, all) ?: continue
+                val t = torrentFor(req, all)
+                if (state == "downloading" && req.optBoolean("auto")) {
+                    // A download the tracker started that stalls or vanishes fails: its release is blocklisted and the next one is tried.
+                    if (t != null && (t.progress > req.optDouble("lastProgress", -1.0) + 0.0005 || t.downSpeed > 0 || t.complete)) req.put("lastProgress", t.progress).put("progressAt", tickNow)
+                    val answering = (0 until states.length()).any { states.getJSONObject(it).let { c -> c.optString("id") == req.optString("client") && c.optBoolean("running") } }
+                    val verdict = SeriesCore.verdict(tickNow, req.optLong("added"), req.optLong("progressAt", req.optLong("added")), t != null, answering, cfg.seriesStallHours * SeriesCore.HOUR)
+                    if (verdict != SeriesCore.Verdict.OK) {
+                        req.put("state", "failed").put("reason", verdict.name.lowercase()).put("updated", tickNow)
+                        failed += JSONObject(req.toString()) to t
+                        continue
+                    }
+                }
+                if (t == null) continue
                 if (req.has("fileIdx") && !req.optBoolean("selected") && t.hasMetadata) {
                     val client = clients.firstOrNull { it.id == t.client }
                     if (client != null && runCatching { client.selectOnly(t, req.getInt("fileIdx")) }.getOrDefault(false)) req.put("selected", true)
@@ -110,6 +129,16 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                 }
             }
         }
+        for ((req, t) in failed) {
+            organizer.log.add("Download failed (${req.optString("reason")}): ${req.optString("release")}")
+            if (t != null) {
+                val client = clients.firstOrNull { it.id == t.client }
+                runCatching { client?.remove(t, deleteFiles = true) }
+                if (client is Aria2) t.files.forEach { f -> File(host(f.path)).delete() }
+            }
+            series.block(req, req.optString("reason"))
+        }
+        series.tick(tickNow)
         val now = System.currentTimeMillis()
         if (organizePending || (cfg.organizeAuto && (newlyComplete || now - lastAuto > 10 * 60_000))) {
             organizePending = false; lastAuto = now
@@ -177,7 +206,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
 
     private fun prefs(torrentOnly: Boolean) = StremioCore.Prefs(cfg.streamMaxResolution, cfg.streamMaxSizeGb.toDouble(), torrentOnly)
 
-    private fun startDownload(body: JSONObject, stream: StremioCore.Stream, pack: Boolean): JSONObject {
+    internal fun startDownload(body: JSONObject, stream: StremioCore.Stream, pack: Boolean): JSONObject {
         val client = TorrentClients.pick(apps, alpine, cfg.torrentClient)
             ?: throw ApiError(409, "Install qBittorrent or aria2 from Modules first")
         if (!client.running()) throw ApiError(409, "${if (client.id == "aria2") "aria2" else "qBittorrent"} isn't running: start the server, then try again")
@@ -198,6 +227,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             .put("pack", pack).put("infoHash", hash ?: JSONObject.NULL).put("client", client.id).put("key", key)
             .put("release", stream.release).put("quality", stream.quality.label).put("size", stream.sizeBytes ?: 0)
             .put("addon", stream.addon).put("state", "downloading").put("added", now).put("updated", now)
+            .put("score", stream.quality.score).put("auto", body.optBoolean("auto")).put("progressAt", now)
         if (fileIdx != null) req.put("fileIdx", fileIdx)
         if (client is Aria2 || fileIdx == null) req.put("selected", true)
         updateRequests { it += req }
@@ -281,6 +311,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
                     if (found.addons == 0) "No stream addon is installed: add one under Addons" else if (pack) "No season pack found" else "No stream found")
                 Response.json(startDownload(b, best, pack))
             }
+            seg.firstOrNull() == "series" -> series.route(r, seg.drop(1))
             get && seg == listOf("library") -> Response.json(libraryJson())
             get && seg == listOf("library", "log") -> Response.json(JSONObject().put("lines", jsonArray(organizer.log.tail(300))))
             post && seg == listOf("library", "organize") -> {
@@ -337,13 +368,18 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
             .put("best", ranked.indexOfFirst { s -> s.seeders != 0 && (s.torrent || clientId == "aria2") && s.quality.source != "CAM" }))
     }
 
+    /** The library folder of a title: the one tagged with its IMDb id, else one with the same name (and year, when both are known). */
+    private fun libraryFolder(series: Boolean, id: String, name: String, year: Int?): File? {
+        val top = File(mediaRoot(), if (series) OrganizerCore.SHOWS else OrganizerCore.MOVIES)
+        return top.listFiles()?.firstOrNull { OrganizerCore.readFolder(it.name).first == id }
+            ?: top.listFiles()?.firstOrNull { f -> OrganizerCore.readFolder(f.name).let { (imdb, t, y) -> imdb == null && MediaNameCore.normalize(t) == MediaNameCore.normalize(name) && (y == null || year == null || y == year || year == 0) } }
+    }
+
+    internal fun showFolder(id: String, name: String, year: Int?): File? = libraryFolder(true, id, name, year)
+
     /** What of a title is already in the library: the movie, or the episodes per season. */
     private fun inLibrary(m: StremioCore.Meta): JSONObject {
-        val root = mediaRoot()
-        val top = File(root, if (m.type == "series") OrganizerCore.SHOWS else OrganizerCore.MOVIES)
-        val folder = top.listFiles()?.firstOrNull { OrganizerCore.readFolder(it.name).first == m.id }
-            ?: top.listFiles()?.firstOrNull { f -> OrganizerCore.readFolder(f.name).let { (imdb, t, y) -> imdb == null && MediaNameCore.normalize(t) == MediaNameCore.normalize(m.name) && (y == null || m.year == null || y == m.year) } }
-            ?: return JSONObject().put("present", false)
+        val folder = libraryFolder(m.type == "series", m.id, m.name, m.year) ?: return JSONObject().put("present", false)
         if (m.type != "series") return JSONObject().put("present", folder.listFiles()?.any { MediaNameCore.isVideo(it.name) } == true)
         val eps = JSONArray()
         folder.walkTopDown().maxDepth(2).filter { it.isFile && MediaNameCore.isVideo(it.name) }.forEach { f ->
@@ -401,6 +437,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, private va
         var found: JSONObject? = null
         updateRequests { list -> list.firstOrNull { it.optString("id") == id }?.let { found = it; it.put("state", "removed").put("updated", System.currentTimeMillis()) } }
         val req = found ?: return Response.error(404, "No such download")
+        if (req.optBoolean("auto")) series.block(req, "removed", retryNow = false)
         torrentFor(req)?.let { t ->
             val client = TorrentClients.all(apps, alpine).firstOrNull { it.id == t.client }
             runCatching { client?.remove(t, deleteFiles) }

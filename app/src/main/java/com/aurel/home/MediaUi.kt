@@ -100,3 +100,11 @@ fun MobileUi.posterGrid(parent: LinearLayout, items: List<GridItem>, columns: In
         parent.addView(row, lp(top = Space.MD))
     }
 }
+
+/** The question asked every time a show is added: which episodes to monitor. [pick] gets the mode's key ("all", "future", "missing", "first", "none"). */
+fun MobileUi.chooseMonitor(title: String, subtitle: String? = activity.getString(R.string.series_monitor_ask), pick: (String) -> Unit) {
+    val modes = listOf("all" to (R.string.series_mode_all to R.string.series_mode_all_body), "future" to (R.string.series_mode_future to R.string.series_mode_future_body),
+        "missing" to (R.string.series_mode_missing to R.string.series_mode_missing_body), "first" to (R.string.series_mode_first to R.string.series_mode_first_body),
+        "none" to (R.string.series_mode_none to R.string.series_mode_none_body))
+    choose(title, modes.map { activity.getString(it.second.first) to activity.getString(it.second.second) }, -1, subtitle) { i -> pick(modes[i].first) }
+}

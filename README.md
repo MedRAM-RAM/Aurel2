@@ -27,7 +27,10 @@ organizer, the Stremio/Nuvio addons, the apps (modules) and the language (Englis
   quality upgrades (the replaced file is kept for 7 days), samples skipped, extras and subtitles kept
   with their video, discs "CD1/CD2" joined as "- part1/- part2", a preview of every run and undo. Release names
   are read like Sonarr and GuessIt do (anime, daily shows, multi-episode files, languages, editions). Files it cannot name wait for you.
-- **Library**: your movies and shows as posters; tap one for its page.
+- **Library**: your movies and shows as posters; tap one for its page. The **Monitored** tab is the Sonarr part: tap Monitor on a
+  show and Aurel reads its episode list every 30 minutes, searches wanted episodes every 15 until a release fits your settings,
+  downloads and files them, upgrades below a cutoff, blocklists releases that stall, and keeps a calendar, a wanted list, a
+  history and import lists.
 - **Subtitles**: fetched in your languages from your subtitle addons after each import.
 - **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
   any device at home, with seeking and its subtitles. Off by default.

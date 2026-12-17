@@ -17,6 +17,11 @@ class TitleActivity : MobileActivity() {
     private var year = 0
     private var poster = ""
     private var season = 1
+    private var meta: JSONObject? = null
+    /** The tracker's answer for this show (series/item): null while loading, tracked=false when it isn't monitored. */
+    private var tracked: JSONObject? = null
+    private var inLibraryEpisodes: Set<String> = emptySet()
+    private lateinit var seriesBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,41 +78,161 @@ class TitleActivity : MobileActivity() {
             content.addView(design.button(getString(R.string.title_choose_stream), ButtonKind.Tonal, Icon.Tune) { pick(null, null, false) }, design.lp(top = Space.SM))
             return
         }
+        this.meta = meta
+        inLibraryEpisodes = lib?.optJSONArray("episodes")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+        seriesBox = design.column()
+        content.addView(seriesBox)
+        loadTracked()
+    }
+
+    private fun loadTracked() {
+        if (!id.startsWith("tt")) { tracked = JSONObject().put("tracked", false); drawSeries(); return }
+        mediaCall("GET", "series/item", mapOf("id" to id)) { r ->
+            tracked = r.getOrNull() ?: JSONObject().put("tracked", false)
+            drawSeries()
+        }
+    }
+
+    private val isTracked get() = tracked?.optBoolean("tracked") == true
+
+    /** The status of "season:episode" from the tracker, or "have" when the library has it and nothing tracks it. */
+    private fun statusOf(season: Int, episode: Int): String? {
+        val key = "$season:$episode"
+        if (isTracked) tracked!!.optJSONArray("episodes")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optInt("season") == season && it.optInt("episode") == episode) return it.optString("status") }
+        }
+        return if (key in inLibraryEpisodes) "have" else null
+    }
+
+    private fun monitoredOf(season: Int, episode: Int): Boolean = tracked?.optJSONArray("episodes")?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optInt("season") == season && it.optInt("episode") == episode }?.optBoolean("monitored")
+    } == true
+
+    private fun statusText(st: String) = getString(when (st) {
+        "have" -> R.string.series_st_have; "upgradable" -> R.string.series_st_upgrade; "downloading" -> R.string.series_st_downloading
+        "wanted" -> R.string.series_st_wanted; "unaired" -> R.string.series_st_unaired; else -> R.string.series_st_unmonitored
+    })
+
+    private fun statusIcon(st: String?) = when (st) {
+        "have" -> Icon.Check; "upgradable" -> Icon.Refresh; "downloading" -> Icon.Download; "wanted" -> Icon.Search; "unaired" -> Icon.Clock; else -> null
+    }
+
+    /** The monitoring card, the season picker and the episodes of the chosen season. */
+    private fun drawSeries() {
+        val meta = meta ?: return
+        seriesBox.removeAllViews()
+        if (id.startsWith("tt") && tracked != null) {
+            if (!isTracked) seriesBox.addView(design.button(getString(R.string.series_monitor), ButtonKind.Tonal, Icon.Bookmark, large = true) { askMode() }, design.lp(top = Space.LG))
+            else monitorGroup(tracked!!)
+        }
         val seasons = meta.optJSONArray("seasons")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty().filter { it > 0 }.ifEmpty { listOf(1) }
-        season = seasons.first()
-        val videos = meta.optJSONArray("videos") ?: JSONArray()
-        val have = lib?.optJSONArray("episodes")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
-        val seasonBox = design.column()
-        content.addView(seasonBox)
-        fun drawSeason() {
-            seasonBox.removeAllViews()
-            val group = design.group(seasonBox, getString(R.string.title_season, season))
-            group.item(design.listRow(Icon.Layers, getString(R.string.title_season_pack), getString(R.string.title_season_pack_body)) { choice(season, null, true) }.view)
-            val eps = (0 until videos.length()).map { videos.getJSONObject(it) }.filter { it.optInt("season") == season }.sortedBy { it.optInt("episode") }
-            val episodes = design.group(seasonBox)
-            (episodes.layoutParams as LinearLayout.LayoutParams).topMargin = design.dp(Space.SM)
-            for (e in eps) {
-                val n = e.optInt("episode")
-                val title = e.optString("title").takeIf { it.isNotEmpty() && it != "null" } ?: getString(R.string.title_episode, n)
-                val row = design.listRow(if ("$season:$n" in have) Icon.Check else null, "$n · $title", e.optString("released").take(10).takeIf { it.length == 10 && it != "null" },
-                    Trailing.None) { choice(season, n, false) }
-                episodes.item(row.view)
-            }
-            if (eps.isEmpty()) episodes.item(design.listRow(null, getString(R.string.title_no_episodes), null, Trailing.None).view)
-        }
+        if (season !in seasons) season = seasons.first()
         val picker = design.column()
-        content.addView(picker, design.lp(top = Space.LG))
-        fun drawPicker() {
-            picker.removeAllViews()
-            if (seasons.size < 2) return
-            picker.addView(design.listRow(Icon.Calendar, getString(R.string.title_pick_season), null, value = getString(R.string.title_season, season)) {
-                design.choose(getString(R.string.title_pick_season), seasons.map { getString(R.string.title_season, it) to null }, seasons.indexOf(season)) { i ->
-                    season = seasons[i]; drawSeason(); drawPicker()
-                }
-            }.view.also { it.background = design.shape(design.containerColor, Shape.LG); it.isClickable = true })
+        seriesBox.addView(picker, design.lp(top = Space.LG))
+        if (seasons.size > 1) picker.addView(design.listRow(Icon.Calendar, getString(R.string.title_pick_season), null, value = getString(R.string.title_season, season)) {
+            design.choose(getString(R.string.title_pick_season), seasons.map { getString(R.string.title_season, it) to null }, seasons.indexOf(season)) { i -> season = seasons[i]; drawSeries() }
+        }.view.also { it.background = design.shape(design.containerColor, Shape.LG); it.isClickable = true })
+        drawSeason(meta)
+    }
+
+    private fun drawSeason(meta: JSONObject) {
+        val videos = meta.optJSONArray("videos") ?: JSONArray()
+        val box = design.column()
+        seriesBox.addView(box)
+        val group = design.group(box, getString(R.string.title_season, season))
+        group.item(design.listRow(Icon.Layers, getString(R.string.title_season_pack), getString(R.string.title_season_pack_body)) { choice(season, null, true) }.view)
+        val eps = (0 until videos.length()).map { videos.getJSONObject(it) }.filter { it.optInt("season") == season }.sortedBy { it.optInt("episode") }
+        if (isTracked && eps.isNotEmpty()) {
+            val all = eps.all { monitoredOf(season, it.optInt("episode")) }
+            group.item(design.switchRow(Icon.Bookmark, getString(R.string.series_season_monitor), null, all) { on -> post("series/monitor", JSONObject().put("id", id).put("season", season).put("on", on)) }.row.view)
+            group.item(design.listRow(Icon.Search, getString(R.string.series_season_search), null, Trailing.None) { searchNow(season, null) }.view)
         }
-        content.removeView(seasonBox); content.addView(seasonBox)
-        drawPicker(); drawSeason()
+        val episodes = design.group(box)
+        (episodes.layoutParams as LinearLayout.LayoutParams).topMargin = design.dp(Space.SM)
+        for (e in eps) {
+            val n = e.optInt("episode")
+            val title = e.optString("title").takeIf { it.isNotEmpty() && it != "null" } ?: getString(R.string.title_episode, n)
+            val st = statusOf(season, n)
+            val date = e.optString("released").take(10).takeIf { it.length == 10 && it != "null" }
+            val row = design.listRow(statusIcon(st), "$n · $title", date, Trailing.None, value = if (isTracked && st != null) statusText(st) else null) { episodeSheet(season, n, st) }
+            episodes.item(row.view)
+        }
+        if (eps.isEmpty()) episodes.item(design.listRow(null, getString(R.string.title_no_episodes), null, Trailing.None).view)
+    }
+
+    private fun monitorGroup(t: JSONObject) {
+        val c = t.optJSONObject("counts") ?: JSONObject()
+        val summary = if (c.optInt("missing") > 0) getString(R.string.series_summary, c.optInt("have"), c.optInt("total"), c.optInt("missing"))
+            else getString(R.string.series_summary_all, c.optInt("have"), c.optInt("total"))
+        val next = c.optLong("next").takeIf { it > 0 }?.let { getString(R.string.series_next_air, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(it))) }
+        val g = design.group(seriesBox, getString(R.string.series_monitoring), listOfNotNull(summary, next).joinToString("\n"))
+        g.item(design.switchRow(Icon.Bookmark, getString(R.string.series_monitored), null, t.optBoolean("monitored")) { on ->
+            post("series/set", JSONObject().put("id", id).put("monitored", on))
+        }.row.view)
+        g.item(design.listRow(Icon.Search, getString(R.string.series_search_missing), getString(R.string.series_search_missing_body), Trailing.None) { searchNow(null, null) }.view)
+        val o = t.optJSONObject("override") ?: JSONObject()
+        val custom = o.optInt("maxResolution", -1) >= 0 || o.optInt("cutoff", -1) >= 0 || o.optInt("upgrade", -1) >= 0
+        g.item(design.listRow(Icon.Tune, getString(R.string.series_quality), null, value = if (custom) null else getString(R.string.series_quality_follow)) { qualitySheet(t) }.view)
+        g.item(design.listRow(Icon.Close, getString(R.string.series_stop), null, Trailing.None) {
+            design.confirm(getString(R.string.series_stop_title, name), getString(R.string.series_stop_body), getString(R.string.series_stop), destructive = true) {
+                mediaCall("POST", "series/remove", body = JSONObject().put("id", id)) { r -> r.onSuccess { loadTracked() }.onFailure { design.snackbar(it.text()) } }
+            }
+        }.view)
+    }
+
+    private fun post(path: String, body: JSONObject) = mediaCall("POST", path, body = body) { r ->
+        r.onSuccess { tracked = it.takeIf { o -> o.has("tracked") } ?: tracked; if (it.has("tracked")) drawSeries() else loadTracked() }.onFailure { design.snackbar(it.text(), long = true) }
+    }
+
+    private fun searchNow(season: Int?, episode: Int?) {
+        val b = JSONObject().put("id", id)
+        season?.let { b.put("season", it) }; episode?.let { b.put("episode", it) }
+        mediaCall("POST", "series/search", body = b) { r ->
+            r.onSuccess { design.snackbar(if (it.optInt("queued") > 0) getString(R.string.series_searching, it.optInt("queued")) else getString(R.string.series_nothing_missing)); ui.postDelayed({ loadTracked() }, 1500) }
+                .onFailure { design.snackbar(it.text(), long = true) }
+        }
+    }
+
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Asked every time a show is added: what should be monitored. */
+    private fun askMode() = design.chooseMonitor(getString(R.string.series_monitor_title, name)) { mode ->
+        design.snackbar(getString(R.string.title_looking))
+        mediaCall("POST", "series/add", body = JSONObject().put("id", id).put("name", name).put("year", year).put("poster", poster).put("monitor", mode)) { r ->
+            r.onSuccess { tracked = it; drawSeries(); design.snackbar(getString(R.string.series_now_monitoring, name)) }.onFailure { design.snackbar(it.text(), long = true) }
+        }
+    }
+
+    private fun qualitySheet(t: JSONObject) {
+        val o = t.optJSONObject("override") ?: JSONObject()
+        val res = listOf(-1, 2160, 1080, 720, 480)
+        fun resName(v: Int) = when (v) { -1 -> getString(R.string.series_follow); 2160 -> "4K"; 0 -> getString(R.string.series_never); else -> "${v}p" }
+        val s = design.sheet(getString(R.string.series_quality), name)
+        val g = design.group(s.body)
+        fun pick(title: String, field: String, options: List<Int>) = design.choose(title, options.map { resName(it) to null }, options.indexOf(o.optInt(field, -1))) { i ->
+            s.close(); post("series/set", JSONObject().put("id", id).put(field, options[i]))
+        }
+        g.item(design.listRow(Icon.Video, getString(R.string.series_quality_max), null, value = resName(o.optInt("maxResolution", -1))) { pick(getString(R.string.series_quality_max), "maxResolution", res) }.view)
+        g.item(design.listRow(Icon.Refresh, getString(R.string.series_quality_cutoff), null, value = resName(o.optInt("cutoff", -1))) { pick(getString(R.string.series_quality_cutoff), "cutoff", res + 0) }.view)
+        val up = listOf(-1, 1, 0); val upNames = listOf(getString(R.string.series_follow), getString(R.string.series_on), getString(R.string.series_off))
+        g.item(design.listRow(Icon.Layers, getString(R.string.series_quality_upgrade), null, value = upNames[up.indexOf(o.optInt("upgrade", -1)).coerceAtLeast(0)]) {
+            design.choose(getString(R.string.series_quality_upgrade), upNames.map { it to null }, up.indexOf(o.optInt("upgrade", -1))) { i -> s.close(); post("series/set", JSONObject().put("id", id).put("upgrade", up[i])) }
+        }.view)
+        s.done(); s.show()
+    }
+
+    /** What to do with one episode: download it now, or let the tracker handle it. */
+    private fun episodeSheet(season: Int, episode: Int, st: String?) {
+        val title = getString(R.string.title_episode_for, season, episode)
+        val options = mutableListOf<Pair<String, String?>>(getString(R.string.title_download_best) to getString(R.string.title_best_body), getString(R.string.title_choose_stream) to null)
+        val actions = mutableListOf<() -> Unit>({ best(season, episode, false) }, { pick(season, episode, false) })
+        if (isTracked) {
+            val on = monitoredOf(season, episode)
+            options += (if (on) getString(R.string.series_ep_unmonitor) else getString(R.string.series_ep_monitor)) to null
+            actions += { post("series/monitor", JSONObject().put("id", id).put("season", season).put("episode", episode).put("on", !on)) }
+            if (st == "wanted" || st == "unmonitored") { options += getString(R.string.series_ep_search) to null; actions += { searchNow(season, episode) } }
+        }
+        design.choose(title, options, -1) { i -> actions[i]() }
     }
 
     private fun choice(season: Int, episode: Int?, pack: Boolean) {
