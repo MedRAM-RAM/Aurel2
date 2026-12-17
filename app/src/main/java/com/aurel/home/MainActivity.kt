@@ -66,6 +66,7 @@ class MainActivity : MobileActivity() {
         super.onCreate(savedInstanceState)
         cfg = Config(this)
         Paths(this).ensure()
+        runCatching { UpdateJobService.schedule(this) }
         val page = design.page(MainActivity::class.java, getString(R.string.nav_overview), maxWidth = 1040)
         page.addView(buildHero())
 

@@ -78,10 +78,30 @@ class Config(ctx: Context) {
         get() = prefs.getInt("stream_max_gb", 0)
         set(v) = prefs.edit().putInt("stream_max_gb", v).apply()
 
+    /** Download new versions of Aurel in the background: "off", "wifi" (unmetered networks only) or "any". Installing still asks you. */
+    var autoUpdate: String
+        get() = prefs.getString("auto_update", "wifi")!!.takeIf { it in setOf("off", "wifi", "any") } ?: "wifi"
+        set(v) = prefs.edit().putString("auto_update", v).apply()
+
+    /** The version the "update ready" notification was last shown for, so it is shown once. */
+    var updateNotified: String
+        get() = prefs.getString("update_notified", "")!!
+        set(v) = prefs.edit().putString("update_notified", v).apply()
+
     /** Monitored series: search for wanted episodes and download them on their own. */
     var seriesAuto: Boolean
         get() = prefs.getBoolean("series_auto", true)
         set(v) = prefs.edit().putBoolean("series_auto", v).apply()
+
+    /** Monitored series: look for a whole season as one pack before fetching episodes one by one. */
+    var seriesPacks: Boolean
+        get() = prefs.getBoolean("series_packs", true)
+        set(v) = prefs.edit().putBoolean("series_packs", v).apply()
+
+    /** Monitored series: a season pack needs at least this many seeders (episodes need [seriesMinSeeders]). */
+    var seriesPackMinSeeders: Int
+        get() = prefs.getInt("series_pack_min_seeders", 10)
+        set(v) = prefs.edit().putInt("series_pack_min_seeders", v).apply()
 
     /** Monitored series: the resolution after which an episode is not upgraded any more (0: never upgrade). */
     var seriesCutoff: Int

@@ -66,7 +66,7 @@ class SeriesTracker(
     }
 
     private fun rules(s: JSONObject?, torrentOnly: Boolean = false): SeriesCore.Rules {
-        val base = SeriesCore.Rules(cfg.streamMaxResolution, cfg.streamMaxSizeGb.toDouble(), cfg.seriesCutoff, cfg.seriesMinSeeders, cfg.seriesUpgrade, torrentOnly)
+        val base = SeriesCore.Rules(cfg.streamMaxResolution, cfg.streamMaxSizeGb.toDouble(), cfg.seriesCutoff, cfg.seriesMinSeeders, cfg.seriesUpgrade, torrentOnly, cfg.seriesPacks, cfg.seriesPackMinSeeders)
         return (s?.let(::override) ?: SeriesCore.Override()).apply(base)
     }
 
@@ -178,6 +178,8 @@ class SeriesTracker(
         val client = TorrentClients.pick(engine.apps, engine.alpine, cfg.torrentClient)
         val ready = client != null && client.running()
         for (job in jobs) {
+            // A season pack grabbed a moment ago covers the episodes queued behind it.
+            if (!job.pack && job.episode != null && coverage(job.id).covers(job.season, job.episode)) continue
             if (!ready) { note(job, "noclient", now, count = false); continue }
             runCatching { execute(job, client!!, now) }.onFailure { e -> log("Search for ${job.name} failed: ${e.message}"); note(job, "error", now) }
         }
@@ -198,17 +200,14 @@ class SeriesTracker(
                 e.optLong("since") > 0 && e.optLong("next") <= now
         }
         val jobs = mutableListOf<Job>()
-        val packSeasons = if (due.isEmpty()) emptyList() else SeriesCore.packSeasons(episodes, monitored, have.keys, covered, now)
+        val packSeasons = if (due.isEmpty() || !rules.packs) emptyList() else SeriesCore.packSeasons(episodes, monitored, have.keys, covered, now)
         val packNext = s.optJSONObject("packNext")
-        val packed = HashSet<Int>()
         for (season in packSeasons) {
             if (due.none { it.optInt("s") == season }) continue
             if ((packNext?.optLong(season.toString()) ?: 0L) > now) continue
-            jobs += Job(id, name, season, null, true, null, true, 0); packed += season
+            jobs += Job(id, name, season, null, true, null, true, 0)
         }
         for (e in due) {
-            // A pack is tried first; its season's episodes wait for that answer when it is searched this pass.
-            if (e.optInt("s") in packed) continue
             val ep = e.episode()
             jobs += Job(id, name, ep.season, ep.episode, false, null, ep.released?.let { now - it < 7 * SeriesCore.DAY } == true, e.optLong("next"))
         }
@@ -249,7 +248,7 @@ class SeriesTracker(
         val s = root.find(job.id) ?: return@edit
         if (job.pack) {
             val m = s.optJSONObject("packNext") ?: JSONObject().also { s.put("packNext", it) }
-            m.put(job.season.toString(), now + if (last == "grabbed") SeriesCore.HOUR else SeriesCore.SEARCH_MS)
+            m.put(job.season.toString(), now + if (last == "grabbed") SeriesCore.HOUR else SeriesCore.PACK_RETRY_MS)
             return@edit
         }
         val e = s.episodes().firstOrNull { it.optInt("s") == job.season && it.optInt("e") == job.episode } ?: return@edit

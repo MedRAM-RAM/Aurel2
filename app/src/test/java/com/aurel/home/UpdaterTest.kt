@@ -35,4 +35,12 @@ class UpdaterTest {
         assertEquals("v1.0.0-build.3", Updater.newest(list)?.getString("tag_name"))
         assertNull(Updater.newest(JSONArray().put(release("build-7-0.2.2"))))
     }
+
+    @Test fun readsTheChecksumFileOfAReleaseAsset() {
+        val h = "ab".repeat(32)
+        assertEquals(h, Updater.parseSha("$h  aurel-1.4.0-arm64-v8a.apk\n"))
+        assertEquals(h, Updater.parseSha("${h.uppercase()} *aurel.apk"))
+        assertNull(Updater.parseSha("not a checksum"))
+        assertNull(Updater.parseSha("ab".repeat(31)))
+    }
 }

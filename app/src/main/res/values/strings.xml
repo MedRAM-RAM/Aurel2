@@ -610,4 +610,17 @@
     <string name="series_set_stall">Give up on a stalled download</string>
     <string name="series_set_stall_body">Then it is blocklisted and the next release is tried</string>
     <string name="series_hours">%1$d h</string>
+    <string name="series_set_packs">Season packs first</string>
+    <string name="series_set_packs_body">When a whole season is missing, look for it as one download. It is taken only if its size fits your limit and it has enough seeders; otherwise episodes are fetched one by one.</string>
+    <string name="series_set_pack_seeders">Minimum seeders for a season pack</string>
+    <string name="series_set_pack_seeders_body">Fewer, and the episodes are downloaded one by one</string>
+    <string name="update_auto">Download updates automatically</string>
+    <string name="update_auto_body">Aurel downloads and checks a new version in the background. Installing still asks you.</string>
+    <string name="update_auto_off">Off</string>
+    <string name="update_auto_wifi">On Wi-Fi only</string>
+    <string name="update_auto_any">On any network</string>
+    <string name="update_downloaded">Version %1$s is downloaded and checked. Install it when you are ready.</string>
+    <string name="update_install_ready">Install</string>
+    <string name="update_ready_title">Aurel %1$s is ready to install</string>
+    <string name="update_ready_body">Tap to install the update</string>
 </resources>

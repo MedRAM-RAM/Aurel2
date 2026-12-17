@@ -125,6 +125,14 @@ class SeriesCoreTest {
         assertNull("nothing after it has aired", got["2:2"]); assertNull("specials are left alone", got["0:1"])
     }
 
+    @Test fun aSeasonPackNeedsMoreSeedersThanAnEpisode() {
+        val found = streams(s('a', "Show.S01.1080p.WEB-DL", 6), s('b', "Show.S01.1080p.WEB-DL", null), s('c', "Show.S01.1080p.WEB-DL", 40))
+        assertEquals("only a known, well-seeded pack", listOf('c'), SeriesCore.acceptable(found, rules, emptySet(), packOnly = true).map { it.infoHash!![0] })
+        assertEquals("a custom threshold", listOf('c', 'a'), SeriesCore.acceptable(found, rules.copy(packMinSeeders = 5), emptySet(), packOnly = true).map { it.infoHash!![0] })
+        val ep = streams(s('a', "Show.S01E02.1080p.WEB-DL", 6))
+        assertEquals("an episode with the same seeders is fine", 1, SeriesCore.acceptable(ep, rules, emptySet()).size)
+    }
+
     @Test fun unknownSeedersAreAcceptedBecauseSomeAddonsDoNotSay() {
         assertEquals(1, SeriesCore.acceptable(streams(s('a', "Show.S01E02.1080p.WEB-DL", null)), rules, emptySet()).size)
     }

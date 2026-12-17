@@ -623,4 +623,17 @@
     <string name="series_set_stall">التخلي عن تحميل متعثّر</string>
     <string name="series_set_stall_body">يُحظر إصداره ويُجرَّب الإصدار التالي</string>
     <string name="series_hours">%1$d س</string>
+    <string name="series_set_packs">حزمة الموسم أولًا</string>
+    <string name="series_set_packs_body">عندما يكون موسم كامل ناقصًا يُبحث عنه كتحميل واحد. لا يُؤخذ إلا إن طابق حجمه حدّك وكان مصادره كافية، وإلا تُحمَّل الحلقات واحدة واحدة.</string>
+    <string name="series_set_pack_seeders">أقل عدد مصادر لحزمة الموسم</string>
+    <string name="series_set_pack_seeders_body">إن كانت أقل تُحمَّل الحلقات واحدة واحدة</string>
+    <string name="update_auto">تنزيل التحديثات تلقائيًا</string>
+    <string name="update_auto_body">ينزّل Aurel الإصدار الجديد ويتحقق منه في الخلفية. التثبيت يطلب موافقتك دائمًا.</string>
+    <string name="update_auto_off">متوقف</string>
+    <string name="update_auto_wifi">على Wi-Fi فقط</string>
+    <string name="update_auto_any">على أي شبكة</string>
+    <string name="update_downloaded">الإصدار %1$s نُزّل وتم التحقق منه. ثبّته متى شئت.</string>
+    <string name="update_install_ready">تثبيت</string>
+    <string name="update_ready_title">Aurel %1$s جاهز للتثبيت</string>
+    <string name="update_ready_body">اضغط لتثبيت التحديث</string>
 </resources>
