@@ -78,6 +78,31 @@ class Config(ctx: Context) {
         get() = prefs.getInt("stream_max_gb", 0)
         set(v) = prefs.edit().putInt("stream_max_gb", v).apply()
 
+    /** Monitored series: search for wanted episodes and download them on their own. */
+    var seriesAuto: Boolean
+        get() = prefs.getBoolean("series_auto", true)
+        set(v) = prefs.edit().putBoolean("series_auto", v).apply()
+
+    /** Monitored series: the resolution after which an episode is not upgraded any more (0: never upgrade). */
+    var seriesCutoff: Int
+        get() = prefs.getInt("series_cutoff", 1080)
+        set(v) = prefs.edit().putInt("series_cutoff", v).apply()
+
+    /** Monitored series: releases with fewer seeders than this are skipped. */
+    var seriesMinSeeders: Int
+        get() = prefs.getInt("series_min_seeders", 1)
+        set(v) = prefs.edit().putInt("series_min_seeders", v).apply()
+
+    /** Monitored series: replace an episode below the cutoff when a better release appears. */
+    var seriesUpgrade: Boolean
+        get() = prefs.getBoolean("series_upgrade", true)
+        set(v) = prefs.edit().putBoolean("series_upgrade", v).apply()
+
+    /** Monitored series: a download that moved nothing for this many hours failed. */
+    var seriesStallHours: Int
+        get() = prefs.getInt("series_stall_hours", 6)
+        set(v) = prefs.edit().putInt("series_stall_hours", v).apply()
+
     /** "auto" (qBittorrent if installed, else aria2), "qbittorrent" or "aria2". */
     var torrentClient: String
         get() = prefs.getString("torrent_client", "auto")!!

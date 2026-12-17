@@ -9,7 +9,7 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
   (`MediaNameCore`, `StremioCore`, `OrganizerCore`, `LibraryIndex`, `AppUpdatesCore`, …).
 - Services (Jellyfin, qBittorrent, aria2) are Alpine processes under PRoot, declared in
   `app/src/main/assets/apps.json`. Every app needs an `update` driver (see `AppUpdatesCore`).
-  Sonarr, Radarr and Prowlarr were removed on purpose: Discover and the organizer replace them.
+  Sonarr, Radarr and Prowlarr were removed on purpose: Discover, the organizer and the series tracker replace them.
 - There is no web dashboard and no control port: every screen is native (`MobileUi`, `*Activity.kt`). Screens call the media engine in-process through `MediaHost.call` (same JSON API as `MediaEngine.handle`); only the Stremio library addon listens on a port (7070).
 - No telemetry; only contact services the user installed or addons the user added.
 
@@ -19,6 +19,11 @@ Guidelines for contributors and coding agents working on Aurel (Kotlin, app id `
   127.0.0.1:8081, aria2 JSON-RPC on 6800).
 - `Organizer` + `OrganizerCore` file downloads under `Movies` and `Shows` with Jellyfin names; every run
   is journaled for undo; replaced files go to `.aurel-trash/<run>/` for 7 days.
+- `SeriesTracker` + `SeriesCore` (series.json): monitored shows, Sonarr style. Every 30 min a show's episodes are read again (an
+  aired, monitored, missing episode becomes wanted); a wanted episode is searched through the stream addons every 15 min until a
+  release fits the user's settings; the engine tick (`MediaEngine.tick`) drives it on one background thread and fails downloads that
+  stall or vanish (blocklist, next release). Rules are pure and tested in `SeriesCoreTest`; screens: `SeriesActivity` (calendar, wanted,
+  history, import) and the Monitored tab of `LibraryActivity`; the API is `series/*` in `MediaEngine.handle`.
 - `DownloadsCore` (links, states, rates, filters; pure) and `DownloadHub` (`MediaEngine.downloads`): the download manager
   over aria2 (one batched `system.multicall` per poll) and qBittorrent. Screens: `DownloadsActivity` (list, add, limits),
   `DownloadActivity` (one download). All hub calls block: run them off the UI thread.

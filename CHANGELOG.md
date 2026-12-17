@@ -2,6 +2,10 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
 
+## 1.4.0
+
+Monitored shows: automatic search and download of episodes, calendar, wanted, history, blocklist, quality upgrades, import lists.
+
 ## 1.3.0
 
 Downloads tab (aria2 and qBittorrent), better release-name parsing.
