@@ -117,7 +117,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
     internal fun requestsSnapshot(): List<JSONObject> = loadRequests()
 
     /** Finished and, for qBittorrent, checked again piece by piece. aria2 checks each piece's hash as it arrives. */
-    private fun ready(t: Torrent) = t.complete && (t.client != "qbittorrent" || "${t.client}:${t.key}" in verified)
+    private fun ready(t: Torrent) = t.complete && (t.client != "qbittorrent" || t.id in verified)
 
     /** Asks qBittorrent to recheck each newly finished torrent once; a torrent that fails the check downloads the missing pieces again. */
     private fun verify(all: List<Torrent>, clients: List<TorrentClient>, qbitListed: Boolean) {
@@ -125,9 +125,10 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         var changed = false
         for (t in all) {
             if (t.client != "qbittorrent") continue
-            val k = "${t.client}:${t.key}"
-            if (k in verified) continue
-            val checking = t.state.startsWith("checking")
+            val k = t.id
+            if (t.complete && k in verified) continue
+            if (verified.remove(k)) changed = true
+            val checking = t.checking
             val asked = rechecking[k]
             if (!t.complete) {
                 if (asked != null && !checking && now - asked > 20_000) { rechecking.remove(k); organizer.log.add("Check found missing pieces in ${t.name}: downloading them again") }
@@ -141,7 +142,11 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
             if (!checking && now - asked > 20_000) { verified += k; rechecking.remove(k); changed = true; organizer.log.add("Checked ${t.name}: complete") }
         }
         // Forget torrents qBittorrent no longer has.
-        if (qbitListed) { val keys = all.filter { it.client == "qbittorrent" }.map { "${it.client}:${it.key}" }.toSet(); if (verified.retainAll(keys)) changed = true }
+        if (qbitListed) {
+            val keys = all.filter { it.client == "qbittorrent" }.map { it.id }.toSet()
+            rechecking.keys.retainAll(keys)
+            if (verified.retainAll(keys)) changed = true
+        }
         if (changed) runCatching { verifiedFile.writeText(JSONArray(verified.toList()).toString()) }
     }
 
@@ -152,28 +157,27 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         return d?.usableSpace ?: Long.MAX_VALUE
     }
 
-    private fun downloading(t: Torrent): Boolean {
-        val s = t.state.lowercase()
-        return !t.complete && !s.contains("paused") && !s.contains("stopped") && !s.contains("error") && s != "removed" && s != "complete" && !s.startsWith("checking")
-    }
-
     /** Pauses downloads on a drive with under 1 GB free, and resumes them once it has 2 GB. */
-    private fun guardSpace(all: List<Torrent>, clients: List<TorrentClient>) {
+    private fun guardSpace(all: List<Torrent>, clients: List<TorrentClient>, online: Set<String>) {
         val byId = clients.associateBy { it.id }
         var changed = false
         var low: Pair<String, Long>? = null
         for (t in all) {
-            val k = "${t.client}:${t.key}"
-            val file = t.files.firstOrNull()?.path?.let { File(host(it)) } ?: continue
+            val k = t.id
+            val client = byId[t.client] ?: continue
+            val file = t.files.firstOrNull { it.selected }?.path?.let { File(host(it)) } ?: continue
             val free = freeAt(file)
-            if (free < (1L shl 30) && downloading(t) && k !in pausedForSpace) {
-                if (runCatching { byId[t.client]?.pause(t) }.isSuccess) { pausedForSpace += k; changed = true; low = file.parent.orEmpty() to free; organizer.log.add("Paused ${t.name}: only ${DownloadsCore.sizeText(free)} free") }
-            } else if (k in pausedForSpace && free > (2L shl 30)) {
-                if (runCatching { byId[t.client]?.resume(t) }.isSuccess) { pausedForSpace -= k; changed = true; organizer.log.add("Resumed ${t.name}: space is back") }
+            if (free < (1L shl 30) && !t.stallExempt && !t.unavailable && k !in pausedForSpace) {
+                if (runCatching { client.pause(t) }.isSuccess) { pausedForSpace += k; changed = true; low = file.parent.orEmpty() to free; organizer.log.add("Paused ${t.name}: only ${DownloadsCore.sizeText(free)} free") }
+            } else if (k in pausedForSpace && !t.paused && !t.checking) {
+                pausedForSpace -= k
+                changed = true
+            } else if (k in pausedForSpace && t.paused && free > (2L shl 30)) {
+                if (runCatching { client.resume(t) }.isSuccess) { pausedForSpace -= k; changed = true; organizer.log.add("Resumed ${t.name}: space is back") }
             }
         }
-        val present = all.map { "${it.client}:${it.key}" }.toSet()
-        if (pausedForSpace.retainAll(present)) changed = true
+        val present = all.map { it.id }.toSet()
+        if (pausedForSpace.removeAll { it.substringBefore(':') in online && it !in present }) changed = true
         if (low != null && !spaceNoticed) { notices.lowSpace(low.first, DownloadsCore.sizeText(low.second)); spaceNoticed = true }
         if (pausedForSpace.isEmpty()) spaceNoticed = false
         if (changed) runCatching { spaceFile.writeText(JSONArray(pausedForSpace.toList()).toString()) }
@@ -191,19 +195,19 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         val clients = TorrentClients.all(apps, alpine)
         val states = JSONArray()
         val all = mutableListOf<Torrent>()
+        val online = mutableSetOf<String>()
         for (c in clients) {
             val list = runCatching { c.list() }
             states.put(JSONObject().put("id", c.id).put("running", list.isSuccess))
-            list.getOrNull()?.let { all += it }
+            list.getOrNull()?.let { online += c.id; all += it }
         }
         snapshot = all; clientStates = states
         ServerWidget.refresh(ctx)
-        val qbitListed = (0 until states.length()).any { states.getJSONObject(it).let { s -> s.optString("id") == "qbittorrent" && s.optBoolean("running") } }
-        verify(all, clients, qbitListed)
-        val readyNow = all.filter(::ready).map { "${it.client}:${it.key}" }.toSet()
-        readySeen?.let { seen -> all.filter { "${it.client}:${it.key}" in readyNow && "${it.client}:${it.key}" !in seen }.forEach { notices.downloaded(it.name) } }
+        verify(all, clients, "qbittorrent" in online)
+        val readyNow = all.filter(::ready).map { it.id }.toSet()
+        readySeen?.let { seen -> all.filter { it.id in readyNow && it.id !in seen }.forEach { notices.downloaded(it.name) } }
         readySeen = readyNow
-        if (states.length() > 0) guardSpace(all, clients)
+        guardSpace(all, clients, online)
         var newlyComplete = false
         val failed = mutableListOf<Pair<JSONObject, Torrent?>>()
         val tickNow = System.currentTimeMillis()
@@ -214,8 +218,12 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
                 val t = torrentFor(req, all)
                 if (state == "downloading" && req.optBoolean("auto")) {
                     // A download the tracker started that stalls or vanishes fails: its release is blocklisted and the next one is tried.
-                    if (t != null && (t.progress > req.optDouble("lastProgress", -1.0) + 0.0005 || t.downSpeed > 0 || t.complete)) req.put("lastProgress", t.progress).put("progressAt", tickNow)
-                    val answering = (0 until states.length()).any { states.getJSONObject(it).let { c -> c.optString("id") == req.optString("client") && c.optBoolean("running") } }
+                    val answering = req.optString("client") in online
+                    if (!answering) req.put("progressAt", tickNow)
+                    if (t != null && (t.progress > req.optDouble("lastProgress", -1.0) + 0.0005 ||
+                            t.downSpeed > 0 || t.stallExempt || t.id in pausedForSpace)) {
+                        req.put("lastProgress", t.progress).put("progressAt", tickNow)
+                    }
                     val verdict = SeriesCore.verdict(tickNow, req.optLong("added"), req.optLong("progressAt", req.optLong("added")), t != null, answering, cfg.seriesStallHours * SeriesCore.HOUR)
                     if (verdict != SeriesCore.Verdict.OK) {
                         req.put("state", "failed").put("reason", verdict.name.lowercase()).put("updated", tickNow)
@@ -226,7 +234,8 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
                 if (t == null) continue
                 if (req.has("fileIdx") && !req.optBoolean("selected") && t.hasMetadata) {
                     val client = clients.firstOrNull { it.id == t.client }
-                    if (client != null && runCatching { client.selectOnly(t, req.getInt("fileIdx")) }.getOrDefault(false)) req.put("selected", true)
+                    if (client != null && t.id !in pausedForSpace && runCatching { client.selectOnly(t, req.getInt("fileIdx")) }.getOrDefault(false)) req.put("selected", true)
+                    continue // The current snapshot still describes the old selection.
                 }
                 if (req.optString("key").isEmpty()) req.put("key", t.key)
                 if (state == "downloading" && ready(t)) {
@@ -257,25 +266,34 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         val all = snapshot
         val clients = TorrentClients.all(apps, alpine).associateBy { it.id }
         val busy = HashSet<String>()
+        val reqs = loadRequests()
+        val pending = reqs.filter { it.has("fileIdx") && !it.optBoolean("selected") && it.optString("state") == "downloading" }
+            .mapNotNull { torrentFor(it, all)?.id }.toSet()
         for (t in all) {
-            if (!ready(t)) {
+            if (!ready(t) || t.id in pending) {
                 t.files.forEach { busy += host(it.path) }
                 if (!t.hasMetadata && t.name.isNotEmpty()) for (g in listOf(MediaFoldersCore.GUEST_DL_MOVIES, MediaFoldersCore.GUEST_DL_SHOWS, MediaFoldersCore.GUEST_DOWNLOADS)) busy += host("$g/${t.name}")
             } else t.files.filter { !it.selected }.forEach { busy += host(it.path) }
         }
-        val reqs = loadRequests()
         val tracked = HashMap<String, Organizer.Tracked>()
         for (req in reqs) {
             if (req.optString("state") !in setOf("downloading", "downloaded")) continue
             val t = torrentFor(req, all) ?: continue
-            if (!ready(t)) continue
+            if (!ready(t) || t.id in pending) continue
             for (f in t.files.filter { it.selected }) tracked[host(f.path)] = Organizer.Tracked(identity(req), req.getString("id"))
         }
         val takenAway = HashSet<String>()
-        val result = organizer.run(dryRun, busy, tracked) { file ->
+        // A failed client poll cannot establish that an untracked file is safe to move.
+        val states = clientStates
+        val completeSnapshot = clients.size == states.length() && (0 until states.length()).all { states.getJSONObject(it).optBoolean("running") } &&
+            all.none { it.hasMetadata && it.files.isEmpty() }
+        val result = organizer.run(dryRun, busy, tracked, allowUntracked = completeSnapshot) { file ->
             // Moving a file a client is seeding would break the torrent: take the torrent away first, keeping its files.
             val t = all.firstOrNull { t -> t.files.any { host(it.path) == file.path } } ?: return@run
-            if (takenAway.add(t.client + t.key)) runCatching { clients[t.client]?.remove(t, deleteFiles = false) }
+            if (t.id !in takenAway) {
+                clients.getValue(t.client).remove(t, deleteFiles = false)
+                takenAway += t.id
+            }
         }
         if (!dryRun) {
             notices.filed(result.imported)
@@ -294,14 +312,23 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
             for (req in list) {
                 if (req.optString("state") !in setOf("downloading", "downloaded")) continue
                 val mine = tracked.filter { it.value.requestId == req.getString("id") }.keys
-                if (mine.isEmpty() || mine.none { it in importedSources }) continue
-                val dests = mine.mapNotNull { result.bySource[it] }
+                val videos = mine.filter { MediaNameCore.isVideo(it) }
+                val dests = videos.mapNotNull { result.bySource[it] }
+                if (dests.isEmpty()) continue
+                if (dests.size != videos.size) {
+                    // Move mode has detached the torrent. Leave the remaining files for review.
+                    if (torrentFor(req, all)?.id in takenAway) {
+                        req.put("state", "partial").put("updated", System.currentTimeMillis()).put("files", JSONArray(dests))
+                    }
+                    continue
+                }
                 req.put("state", "organized").put("updated", System.currentTimeMillis()).put("files", JSONArray(dests))
-                if (cfg.removeFinished) torrentFor(req, all)?.let { t ->
+                if (cfg.removeFinished) torrentFor(req, all)?.takeUnless { it.id in takenAway }?.let { t ->
                     val client = clients[t.client] ?: return@let
-                    val linked = cfg.organizeMethod == "link"
-                    runCatching { client.remove(t, deleteFiles = linked) }
-                    if (linked && client is Aria2) t.files.forEach { f -> File(host(f.path)).delete() }
+                    val filed = t.files.filter { host(it.path) in importedSources }.map { it.path }.toSet()
+                    val delete = cfg.organizeMethod == "link" && t.safeToDelete(filed)
+                    if (runCatching { client.remove(t, deleteFiles = delete) }.isSuccess && delete && client is Aria2)
+                        t.files.forEach { f -> File(host(f.path)).delete() }
                 }
             }
         }

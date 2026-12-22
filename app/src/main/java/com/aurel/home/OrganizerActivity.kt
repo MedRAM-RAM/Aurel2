@@ -139,6 +139,7 @@ class OrganizerActivity : MobileActivity() {
         val (tone, text) = when (state) {
             "downloading" -> Tone.Warning to R.string.lib_state_downloading
             "downloaded" -> Tone.Primary to R.string.lib_state_soon
+            "partial" -> Tone.Warning to R.string.lib_state_partial
             "organized" -> Tone.Success to R.string.lib_state_done
             "failed" -> Tone.Error to R.string.lib_state_failed
             else -> Tone.Neutral to R.string.lib_state_removed

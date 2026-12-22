@@ -4,7 +4,7 @@ import java.net.URLEncoder
 
 /** A pre-filled GitHub issue: the user reads it in the browser and sends it themselves; the app sends nothing. */
 object FeedbackCore {
-    const val ISSUES = "https://github.com/MedRAM-RAM/Aurel/issues/new"
+    const val ISSUES = "https://github.com/MedRAM-RAM/Aurel2/issues/new"
 
     class Device(val app: String, val android: String, val model: String, val language: String, val abi: String)
 

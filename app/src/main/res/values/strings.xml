@@ -657,7 +657,7 @@
     <string name="update_auto">Download updates automatically</string>
     <string name="update_auto_body">Aurel downloads and checks a new version in the background. Installing still asks you.</string>
     <string name="update_auto_off">Off</string>
-    <string name="update_auto_wifi">On Wi-Fi only</string>
+    <string name="update_auto_wifi">Unmetered Wi-Fi only</string>
     <string name="update_auto_any">On any network</string>
     <string name="update_downloaded">Version %1$s is downloaded and checked. Install it when you are ready.</string>
     <string name="update_install_ready">Install</string>
@@ -740,4 +740,12 @@
     <string name="feedback_idea">Suggest an idea</string>
     <string name="feedback_problem">Report a problem</string>
     <string name="feedback_body">Opens a GitHub page with your phone model and app version filled in. You read it and send it.</string>
+    <string name="update_package">Update size %1$s</string>
+    <string name="update_staging">Checking for updates and downloading in the background…</string>
+    <string name="discover_reset_era">Show all years</string>
+    <string name="discover_saved_search">Search Watch later</string>
+    <string name="dl_paste_empty">No text to paste</string>
+    <string name="backup_bad_file">Could not read the backup. The maximum size is 1 MB.</string>
+    <string name="dl_confirm_file">Add the file opened from another app to your downloads?</string>
+    <string name="lib_state_partial">Partly filed</string>
 </resources>

@@ -9,6 +9,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DownloadsCoreTest {
+    @Test fun preservesSignedUrlsAndCaseSensitivePaths() {
+        val links = listOf("https://host/File+1.mkv?x=a,b;c", "https://host/file+1.mkv?x=a,b;c", "http://x/a")
+        val parsed = DownloadsCore.parseLinks(links.joinToString("\n"))
+        assertEquals(links, parsed.links.map { it.link })
+        assertTrue(parsed.rejected.isEmpty())
+        assertEquals("File+1.mkv", DownloadsCore.displayName(links.first()))
+    }
+
+    @Test fun rejectsInvalidHostsAndMagnets() {
+        for (text in listOf("https:///missing.torrent", "ftp:///bad.name", "https://?key=secret", "magnet:?xt=urn:btih:123"))
+            assertEquals(text, LinkType.INVALID, DownloadsCore.linkType(text))
+    }
+
+    @Test fun rateSupportsArabicDigitsAndRejectsOverflow() {
+        assertEquals(1572864L, DownloadsCore.parseRate("١٫٥ MB/s"))
+        assertEquals(512000L, DownloadsCore.parseRate("۵۰۰K"))
+        assertNull(DownloadsCore.parseRate("999999999999999999999999G"))
+    }
+
     @Test fun linkTypes() {
         assertEquals(LinkType.MAGNET, DownloadsCore.linkType("magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&dn=Ubuntu"))
         assertEquals(LinkType.INFO_HASH, DownloadsCore.linkType("c12fe1c06bba254a9dc9f519b335aa7c1367a88a"))

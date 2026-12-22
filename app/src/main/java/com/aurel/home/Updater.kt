@@ -17,15 +17,15 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 
 /**
  * Updates the app: downloads the APK for this phone's CPU from the
  * latest GitHub release, checks it is Aurel
  * signed with the same key, and hands it to PackageInstaller.
  *
- * Android asks for confirmation on the phone (a notification opens the prompt), except on
- * Android 12 and later once Aurel itself installed the version being replaced.
+ * Installing always requires confirmation on the phone.
  */
 object Updater {
     private const val REPO = "MedRAM-RAM/Aurel2"
@@ -58,90 +58,110 @@ object Updater {
             .put("staged", staged(ctx) ?: JSONObject.NULL)
             .put("autoUpdate", Config(ctx).autoUpdate)
             .put("checkedAt", checkedAt / 1000)
-            .put("state", state)
+            .put("state", if (staging) "staging" else state)
             .put("error", error ?: JSONObject.NULL)
             .put("done", done)
             .put("total", total)
             // Without "Install unknown apps", Android shows a settings shortcut in the prompt instead.
             .put("allowed", ctx.packageManager.canRequestPackageInstalls())
-            .put("silent", Build.VERSION.SDK_INT >= 31 &&
-                ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName)
     }
 
     /** Reads the newest release from GitHub and picks the APK for this phone. */
-    private fun check(ctx: Context) {
+    @Synchronized private fun check(ctx: Context) {
         checkedAt = System.currentTimeMillis()
         try {
-            // Not /releases/latest: GitHub leaves pre-releases out of it, and every beta is one.
-            val conn = open("https://api.github.com/repos/$REPO/releases?per_page=20", ctx)
-            val rel = newest(JSONArray(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }))
-                ?: throw IOException("no release with an APK yet")
-            val assets = rel.getJSONArray("assets")
-            val all = (0 until assets.length()).map { assets.getJSONObject(it) }
-            val apks = all.filter { it.getString("name").endsWith(".apk") }
             val abi = when (Oci.archFor(Paths(ctx).libDir)) { "arm64" -> "arm64-v8a"; "arm" -> "armeabi-v7a"; else -> "x86_64" }
-            val apk = apks.firstOrNull { it.getString("name").endsWith("-$abi.apk") }
-                ?: apks.firstOrNull { it.getString("name").endsWith("-universal.apk") } ?: apks.firstOrNull()
+            val stableOnly = '-' !in installed(ctx).versionName.orEmpty()
+            val conn = open("https://api.github.com/repos/$REPO/releases?per_page=50", ctx)
+            val releases = conn.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            val rel = newest(releases, stableOnly, abi) ?: throw IOException("No compatible release for $abi")
+            val apk = requireNotNull(UpdateCore.asset(rel, abi, stableOnly))
+            val assets = rel.getJSONArray("assets")
+            val checksum = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .firstOrNull { it.optString("name") == apk.getString("name") + ".sha256" }
+            val url = apk.getString("browser_download_url")
+            if (!url.startsWith("https://")) throw IOException("Invalid update URL")
             latest = JSONObject()
                 .put("version", rel.getString("tag_name").removePrefix("v"))
                 .put("name", rel.optString("name"))
-                .put("notes", rel.optString("body"))
+                .put("notes", if (rel.isNull("body")) "" else rel.optString("body").trim())
                 .put("url", rel.optString("html_url"))
                 .put("published", rel.optString("published_at"))
-                .put("apk", apk?.getString("browser_download_url") ?: JSONObject.NULL)
-                .put("apkName", apk?.getString("name") ?: JSONObject.NULL)
-                // The checksum the release publishes next to the APK ("<apk>.sha256").
-                .put("sha", all.firstOrNull { apk != null && it.getString("name") == apk.getString("name") + ".sha256" }?.getString("browser_download_url") ?: JSONObject.NULL)
-                .put("size", apk?.optLong("size") ?: 0)
+                .put("apk", url)
+                .put("apkName", apk.getString("name"))
+                .put("sha", checksum?.optString("browser_download_url") ?: JSONObject.NULL)
+                .put("digest", apk.optString("digest"))
+                .put("size", apk.getLong("size"))
             checkError = null
+            if (state == "failed") { state = "idle"; error = null }
         } catch (e: Exception) {
+            latest = null
             checkError = "Couldn't check GitHub for updates: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 
-    private val busy get() = state == "downloading" || state == "installing"
+    private val busy get() = state == "downloading" || state == "installing" || state == "confirm"
 
-    /** Downloads the latest release's APK and installs it; runs in the background. */
-    fun installLatest(ctx: Context): String? {
-        // Already downloaded and checked in the background: nothing to fetch.
-        latest?.let { l -> stagedFile(ctx, l.getString("version")).takeIf { it.isFile } }?.let { ready ->
-            return startJob(ctx) { apk -> ready.copyTo(apk, overwrite = true) }
+    private fun allowedNetwork(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return UpdateCore.allowed(Config(ctx).autoUpdate, caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI), cm.isActiveNetworkMetered)
+    }
+
+    /** The same integrity checks apply to cached, manual and scheduled downloads. */
+    private fun fetch(ctx: Context, release: JSONObject, apk: File, cached: File? = null, background: Boolean = false) {
+        fun checkNetwork() {
+            if (background && !allowedNetwork(ctx)) throw IOException("Waiting for an allowed network")
         }
-        val url = latest?.optString("apk")?.takeIf { it.startsWith("https://") } ?: return "No APK in the latest release"
-        return startJob(ctx) { apk ->
-            val conn = open(url, ctx)
-            total = conn.contentLengthLong.coerceAtLeast(0)
-            conn.inputStream.use { input ->
-                apk.outputStream().use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
+        checkNetwork()
+        val digest = release.optString("digest")
+        val expected = if (digest.startsWith("sha256:")) digest.removePrefix("sha256:") else {
+            val url = release.optString("sha")
+            if (!url.startsWith("https://")) throw IOException("Missing update checksum")
+            parseSha(open(url, ctx).inputStream.bufferedReader().use { it.readLine().orEmpty() })
+                ?: throw IOException("Invalid update checksum")
+        }
+        checkNetwork()
+        val size = release.getLong("size")
+        if (!background) total = size
+        val input = cached?.inputStream() ?: open(release.getString("apk"), ctx).inputStream
+        var nextCheck = 0L
+        input.use {
+            apk.outputStream().use { out ->
+                UpdateCore.copyVerified(input, out, size, expected) { bytes ->
+                    if (!background) done = bytes
+                    if (background && bytes >= nextCheck) {
+                        checkNetwork()
+                        nextCheck = bytes + 512 * 1024
                     }
                 }
             }
         }
+        verify(ctx, apk, release.getString("version"))
     }
 
-    /** Installs an APK uploaded from the browser. */
-    private fun startJob(ctx: Context, async: Boolean = true, fetch: (File) -> Unit): String? {
+    fun installLatest(ctx: Context): String? {
+        val release = latest ?: return "Check for updates first"
         synchronized(this) {
-            if (busy) return "An update is already in progress"
-            state = "downloading"; error = null; done = 0
+            if (busy || staging) return "An update is already in progress"
+            state = "downloading"; error = null; done = 0; total = 0
         }
-        val work = {
+        Thread({
+            val apk = File(ctx.cacheDir, "update.apk")
+            val cached = stagedFile(ctx, release.getString("version")).takeIf { it.isFile }
             try {
-                val apk = File(ctx.cacheDir, "update.apk").also { it.delete() }
-                fetch(apk)
+                try {
+                    fetch(ctx, release, apk, cached)
+                } catch (e: IOException) {
+                    cached?.delete()
+                    throw e
+                }
                 state = "installing"
                 install(ctx, apk)
             } catch (e: Exception) {
                 fail(e.message ?: e.toString())
-            }
-        }
-        if (async) Thread(work, "updater").apply { isDaemon = true; start() } else work()
+            } finally { apk.delete() }
+        }, "updater").apply { isDaemon = true; start() }
         return null
     }
 
@@ -151,7 +171,7 @@ object Updater {
     }
 
     /** Checks that [apk] is this app, not older, and signed with the same key; throws with the reason otherwise. */
-    private fun verify(ctx: Context, apk: File) {
+    private fun verify(ctx: Context, apk: File, version: String) {
         val pm = ctx.packageManager
         @Suppress("DEPRECATION")
         // Android 10 leaves signingInfo empty for archives unless GET_SIGNATURES is asked for too.
@@ -159,38 +179,43 @@ object Updater {
             ?: throw IOException("That file isn't an Android app")
         if (info.packageName != ctx.packageName) throw IOException("That APK is ${info.packageName}, not Aurel")
         val mine = installed(ctx)
-        if (info.longVersionCode < mine.longVersionCode) {
+        if (info.versionName != version) throw IOException("APK version does not match the release")
+        if (info.longVersionCode <= mine.longVersionCode) {
             throw IOException("That APK is an older version (${info.versionName}); Android won't downgrade")
         }
         @Suppress("DEPRECATION")
         val theirs = (info.signingInfo?.apkContentsSigners ?: info.signatures).orEmpty().map { it.toCharsString() }.toSet()
         val ours = mine.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
-        if (theirs != ours) throw IOException("That APK is signed with a different key (a debug build?), so it can't update this install")
+        if (ours.isEmpty() || theirs != ours) throw IOException("That APK is signed with a different key (a debug build?), so it can't update this install")
     }
 
     private fun install(ctx: Context, apk: File) {
-        verify(ctx, apk)
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)
             setSize(apk.length())
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("aurel.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("aurel.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                // The server comes back after the update even if it doesn't start on boot.
+                Config(ctx).resumeAfterUpdate = ServerService.running
+                val done = PendingIntent.getBroadcast(
+                    ctx, id, Intent(ctx, UpdateReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                session.commit(done.intentSender)
             }
-            // The server comes back after the update even if it doesn't start on boot.
-            Config(ctx).resumeAfterUpdate = ServerService.running
-            val done = PendingIntent.getBroadcast(
-                ctx, id, Intent(ctx, UpdateReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            session.commit(done.intentSender)
+        } catch (e: Exception) {
+            Config(ctx).resumeAfterUpdate = false
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
-        apk.delete()
     }
 
     // --- background download -------------------------------------------------------------------
@@ -211,7 +236,7 @@ object Updater {
      * which Android still asks the user to confirm. Returns an error message, or null.
      */
     fun autoDownload(ctx: Context): String? {
-        if (Config(ctx).autoUpdate == "off") return null
+        if (!allowedNetwork(ctx)) return null
         synchronized(this) { if (busy || staging) return null; staging = true }
         try {
             check(ctx)
@@ -219,23 +244,11 @@ object Updater {
             val version = l.getString("version")
             val dir = File(ctx.filesDir, "updates").also { it.mkdirs() }
             if (!newer(version, installed(ctx).versionName ?: "")) { dir.listFiles()?.forEach { it.delete() }; return null }
-            val url = l.optString("apk").takeIf { it.startsWith("https://") } ?: return null
             val target = stagedFile(ctx, version)
-            if (!target.isFile) {
+            if (!target.isFile || target.length() != l.getLong("size")) {
                 val part = File(dir, "incoming.apk").also { it.delete() }
-                val digest = MessageDigest.getInstance("SHA-256")
                 try {
-                    open(url, ctx).inputStream.use { input ->
-                        part.outputStream().use { out ->
-                            val buf = ByteArray(1 shl 16)
-                            while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); digest.update(buf, 0, n) }
-                        }
-                    }
-                    l.optString("sha").takeIf { it.startsWith("https://") }?.let { shaUrl ->
-                        val expected = parseSha(open(shaUrl, ctx).inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
-                        if (expected != null && expected != digest.digest().joinToString("") { "%02x".format(it) }) throw IOException("The download doesn't match its checksum")
-                    }
-                    verify(ctx, part)
+                    fetch(ctx, l, part, background = true)
                     if (!part.renameTo(target)) throw IOException("Could not keep the downloaded update")
                 } finally { part.delete() }
             }
@@ -252,7 +265,7 @@ object Updater {
         if (cfg.updateNotified == version) return
         val text = AppLocale.wrap(ctx, cfg.language)
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, text.getString(R.string.settings_updates), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, SettingsActivity::class.java).putExtra("updates", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         runCatching {
@@ -272,21 +285,18 @@ object Updater {
         conn.readTimeout = 30_000
         conn.setRequestProperty("User-Agent", "Aurel/${installed(ctx).versionName}")
         conn.setRequestProperty("Accept", if ("api.github.com" in url) "application/vnd.github+json" else "application/octet-stream")
-        if (conn.responseCode != 200) throw IOException("${conn.responseCode} from ${URL(url).host}")
+        val code = conn.responseCode
+        if (code != 200) {
+            conn.disconnect()
+            throw IOException("$code from ${URL(url).host}")
+        }
         return conn
     }
 
-    /**
-     * The release with the highest version that isn't a draft and has an APK, pre-releases included.
-     * Only "v" tags count: the repository's older "build-…" releases are the retired Rust client,
-     * a different app that can't update this one.
-     */
-    fun newest(releases: JSONArray): JSONObject? =
-        (0 until releases.length()).map { releases.getJSONObject(it) }
-            .filter { r ->
-                !r.optBoolean("draft") && r.optString("tag_name").startsWith("v") &&
-                    r.optJSONArray("assets")?.let { a -> (0 until a.length()).any { a.getJSONObject(it).optString("name").endsWith(".apk") } } == true
-            }
+    /** A stable installation ignores preview builds even when they have a higher version. */
+    fun newest(releases: JSONArray, stableOnly: Boolean = false, abi: String = "arm64-v8a"): JSONObject? =
+        (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }
+            .filter { UpdateCore.asset(it, abi, stableOnly) != null }
             .fold(null as JSONObject?) { best, r ->
                 if (best == null || newer(r.getString("tag_name").removePrefix("v"), best.getString("tag_name").removePrefix("v"))) r else best
             }
@@ -333,14 +343,15 @@ object Updater {
             } catch (_: Exception) {
             }
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH))
+            val text = AppLocale.wrap(ctx, Config(ctx).language)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, text.getString(R.string.settings_updates), NotificationManager.IMPORTANCE_HIGH))
             val tap = PendingIntent.getActivity(ctx, 0, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(
                 NOTIFICATION_ID,
                 Notification.Builder(ctx, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle("Aurel update ready")
-                    .setContentText("Tap to install it")
+                    .setContentTitle(text.getString(R.string.settings_updates))
+                    .setContentText(text.getString(R.string.update_ready_body))
                     .setContentIntent(tap)
                     .setAutoCancel(true)
                     .build(),

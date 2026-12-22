@@ -8,17 +8,17 @@ Aurel runs Jellyfin and a torrent client on an Android phone, without root, and 
 *arr stack used to do with less: find a movie or show through your Stremio addons, download it, and
 file it in the library under the right name. Everything is controlled from the app itself: no web dashboard, no open control port.
 
-**[Download](https://github.com/MedRAM-RAM/Aurel/releases)** · App id `com.aurel.home` · ARM64 phones
+**[Download](https://github.com/MedRAM-RAM/Aurel2/releases)** · App id `com.aurel.home` · ARM64 phones
 
 ## What it does
 
 The bar at the bottom has Overview, Discover, Library, Downloads and Settings. Settings holds the
 organizer, the Stremio/Nuvio addons, the apps (modules) and the language (English or Arabic).
 
-- **Discover**: search movies and shows through the Stremio addons you add (Cinemeta and
+- **Discover**: search saved titles in Watch later locally by name or year. Search movies and shows through the Stremio addons you add (Cinemeta and
   OpenSubtitles v3 come pre-installed). Streams from every addon are ranked by resolution, size
   limit and seeders; download the best one with one tap or choose. Shows: one episode or a season pack.
-- **Downloads**: one download manager for torrents and ordinary files. Paste links (http, https, ftp,
+- **Downloads**: one download manager for torrents and ordinary files. Share or paste links (http, https, ftp,
   sftp, magnet, .torrent, .metalink) or open a magnet or .torrent from the browser; aria2 (several
   connections per file, resumes) and qBittorrent do the work. Live progress, queue, speed limits, per-file
   choice in a torrent, retry, remove with or without files.
@@ -34,6 +34,13 @@ organizer, the Stremio/Nuvio addons, the apps (modules) and the language (Englis
 - **Subtitles**: fetched in your languages from your subtitle addons after each import.
 - **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
   any device at home, with seeking and its subtitles. Off by default.
+
+## Updates
+
+Open Settings → App updates to check for a stable release, see the changes and install it.
+Automatic downloads can be disabled or restricted to unmetered Wi-Fi. Installation requires
+confirmation. If downloading manually, use the [latest release](https://github.com/MedRAM-RAM/Aurel2/releases/latest)
+and check the APK against the published SHA-256. The public debug key alone does not prove origin.
 
 ## Modules and what they cost
 

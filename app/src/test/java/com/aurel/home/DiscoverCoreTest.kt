@@ -8,6 +8,22 @@ class DiscoverCoreTest {
     private fun m(id: String, name: String, year: Int?) = StremioCore.MetaPreview(id, "movie", name, year, null, null)
     private val list = listOf(m("1", "Beta", 2012), m("2", "alpha", 2023), m("3", "Gamma", null), m("4", "Delta", 1994))
 
+    @Test fun localSavedSearchIgnoresMarksAndCanIncludeYear() {
+        val saved = list + m("5", "المُسَـافِر", 2024)
+        assertEquals("5", DiscoverCore.searchSaved(saved, "المسافر 2024").single().id)
+        assertEquals("2", DiscoverCore.searchSaved(saved, "ALPHA").single().id)
+        assertTrue(DiscoverCore.searchSaved(saved, "المسافر 2012").isEmpty())
+        assertEquals(saved, DiscoverCore.searchSaved(saved, " "))
+    }
+
+    @Test fun duplicateCatalogPagesStopAndKeepTheFirstOccurrence() {
+        val loaded = mutableListOf(list.first())
+        assertTrue(DiscoverCore.appendPage(loaded, list + list))
+        assertEquals(list, loaded)
+        assertFalse(DiscoverCore.appendPage(loaded, list))
+        assertFalse(DiscoverCore.appendPage(loaded, emptyList()))
+    }
+
     @Test fun sortsByYearAndName() {
         assertEquals(listOf("2", "1", "4", "3"), DiscoverCore.apply(list, DiscoverCore.Sort.NEWEST, DiscoverCore.Era.ANY).map { it.id })
         assertEquals(listOf("4", "1", "2", "3"), DiscoverCore.apply(list, DiscoverCore.Sort.OLDEST, DiscoverCore.Era.ANY).map { it.id })

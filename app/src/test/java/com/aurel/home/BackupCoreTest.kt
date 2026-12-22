@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackupCoreTest {
+    @Test fun importStopsAfterTheFirstExcessByte() {
+        val input = ByteArray(50000).inputStream()
+        assertNull(ImportCore.read(input, 8192))
+        assertEquals(50000 - 8193, input.available())
+        assertArrayEquals(ByteArray(8192), ImportCore.read(ByteArray(8192).inputStream(), 8192))
+    }
+
+    @Test fun restoresNetworkAndSeriesPreferencesAndNormalizesAddonAddresses() {
+        val prefs = mapOf("auto_update" to "off", "series_stall_hours" to 12, "media_notices" to false,
+            "trackers_auto" to false, "series_min_seeders" to 5, "series_packs" to false)
+        val addons = listOf(BackupCore.Addon("https://a.b/manifest.json", false), BackupCore.Addon("https://a.b", false))
+        val r = BackupCore.parse(BackupCore.export(prefs, addons, "1.10.0", 0))
+        assertEquals(prefs, r.prefs)
+        assertEquals("https://a.b", r.addons.single().url)
+        assertFalse(r.addons.single().enabled)
+    }
+
     @Test fun keepsOnlyListedSettingsAndNoSecrets() {
         val prefs = mapOf<String, Any?>("language" to "ar", "autostart" to true, "stream_max_gb" to 4, "library_addon_key.enc" to "xx",
             "trakt_access" to "token", "library_addon_key" to "secret", "appearance" to 5)
