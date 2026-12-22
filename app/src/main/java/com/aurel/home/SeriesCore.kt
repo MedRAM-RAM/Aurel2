@@ -132,8 +132,9 @@ object SeriesCore {
         val packs: Boolean = true,
         /** A pack is taken only with at least this many seeders (and a known count): most seasons have no well-seeded pack, and then episodes are fetched one by one. */
         val packMinSeeders: Int = 10,
+        val taste: StremioCore.Taste = StremioCore.Taste(),
     ) {
-        val prefs get() = StremioCore.Prefs(maxResolution, maxSizeGb, torrentOnly)
+        val prefs get() = StremioCore.Prefs(maxResolution, maxSizeGb, torrentOnly, taste)
     }
 
     /** Per-series overrides of [Rules]; null follows the settings. */
@@ -150,9 +151,7 @@ object SeriesCore {
      */
     fun acceptable(streams: List<StremioCore.Stream>, rules: Rules, blocked: Set<String>, haveScore: Int? = null, packOnly: Boolean = false): List<StremioCore.Stream> =
         StremioCore.rank(streams, rules.prefs).filter { s ->
-            s.quality.source != "CAM" &&
-                (rules.maxResolution <= 0 || s.quality.resolution <= rules.maxResolution) &&
-                (rules.maxSizeGb <= 0 || s.sizeBytes == null || s.sizeBytes <= rules.maxSizeGb * (1L shl 30)) &&
+            rules.prefs.fits(s) &&
                 (if (packOnly) s.seeders != null && s.seeders >= rules.packMinSeeders else s.seeders == null || s.seeders >= rules.minSeeders) &&
                 (s.infoHash == null || s.infoHash.lowercase() !in blocked) &&
                 (!packOnly || s.seasonPack) &&

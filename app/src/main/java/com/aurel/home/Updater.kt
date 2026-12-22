@@ -70,7 +70,7 @@ object Updater {
     @Synchronized private fun check(ctx: Context) {
         checkedAt = System.currentTimeMillis()
         try {
-            val abi = when (Oci.archFor(Paths(ctx).libDir)) { "arm64" -> "arm64-v8a"; "arm" -> "armeabi-v7a"; else -> "x86_64" }
+            val abi = when (Apps.archFor(Paths(ctx).libDir)) { "arm64" -> "arm64-v8a"; "arm" -> "armeabi-v7a"; else -> "x86_64" }
             val stableOnly = '-' !in installed(ctx).versionName.orEmpty()
             val conn = open("https://api.github.com/repos/$REPO/releases?per_page=50", ctx)
             val releases = conn.inputStream.bufferedReader().use { JSONArray(it.readText()) }

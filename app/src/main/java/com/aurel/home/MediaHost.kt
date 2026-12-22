@@ -13,7 +13,7 @@ class MediaHost(private val ctx: Context) {
     private val cfg = Config(ctx)
     private val paths = Paths(ctx)
     val engine = MediaEngine(ctx, paths, Apps(ctx, paths), Alpine(ctx, paths))
-    private val libraryAddon = LibraryAddon({ cfg.libraryAddonKey }, engine::mediaDirs)
+    private val libraryAddon = LibraryAddon({ cfg.libraryAddonKey }, engine.library)
 
     fun start() {
         instance = this

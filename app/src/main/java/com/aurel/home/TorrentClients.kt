@@ -47,6 +47,9 @@ data class Torrent(
     val id get() = "$client:$key"
     val checking get() = state.startsWith("checking") || state == "moving"
     val paused get() = state == "paused" || state == "pausedDL" || state == "stoppedDL"
+    /** Stopped, whether it was still downloading or already seeding. */
+    val stopped get() = paused || state == "pausedUP" || state == "stoppedUP"
+    val seeding get() = complete && (state == "active" || state == "uploading" || state == "stalledUP" || state == "forcedUP" || state == "queuedUP")
     val waiting get() = state == "waiting" || state == "queuedDL" || state == "allocating"
     val unavailable get() = state == "error" || state == "removed" || state == "missingFiles" || state == "unknown"
     val complete get() = hasMetadata && !checking && !unavailable &&

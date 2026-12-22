@@ -30,7 +30,7 @@ object Posters {
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
-    private val pool = Executors.newFixedThreadPool(3)
+    private val pool = Executors.newFixedThreadPool(6)
 
     fun load(url: String?, view: ImageView) {
         view.tag = url
@@ -39,7 +39,7 @@ object Posters {
         cache.get(url)?.let { view.setImageBitmap(it); return }
         pool.execute {
             val bmp = runCatching {
-                val bytes = Stremio.get(url, 8_000, 3 shl 20)
+                val bytes = Stremio.get(url, 8_000, 3 shl 20, cache = true)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 var sample = 1

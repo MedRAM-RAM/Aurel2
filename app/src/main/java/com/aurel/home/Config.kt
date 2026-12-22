@@ -141,14 +141,10 @@ class Config(ctx: Context) {
         get() = prefs.getString("trakt_list_slug", "")!!
         set(v) = prefs.edit().putString("trakt_list_slug", v).apply()
 
-    /** IMDb ids of Download-list titles already started, and how many times each failed (JSON). */
+    /** IMDb ids of Download-list titles already handed to the trackers (a JSON array). */
     var traktHandled: String
         get() = prefs.getString("trakt_handled", "[]")!!
         set(v) = prefs.edit().putString("trakt_handled", v).apply()
-
-    var traktTries: String
-        get() = prefs.getString("trakt_tries", "{}")!!
-        set(v) = prefs.edit().putString("trakt_tries", v).apply()
 
     /** Tell Trakt about films and episodes watched in other players on this phone. */
     var traktScrobble: Boolean
@@ -180,6 +176,49 @@ class Config(ctx: Context) {
         get() = prefs.getInt("stream_max_gb", 0)
         set(v) = prefs.edit().putInt("stream_max_gb", v).apply()
 
+    /** The largest episode picked on its own, in GB (0: no limit); until it is set, the limit for movies counts. */
+    var episodeMaxSizeGb: Int
+        get() = prefs.getInt("episode_max_gb", streamMaxSizeGb)
+        set(v) = prefs.edit().putInt("episode_max_gb", v).apply()
+
+    /** Words that rule a release out, and words that put it first, comma-separated (see [StremioCore.Taste]). */
+    var releaseBlocked: String
+        get() = prefs.getString("release_blocked", "")!!
+        set(v) = prefs.edit().putString("release_blocked", v).apply()
+
+    var releasePreferred: String
+        get() = prefs.getString("release_preferred", "")!!
+        set(v) = prefs.edit().putString("release_preferred", v).apply()
+
+    /** "any", "hevc" (first when there is one) or "avc" (never HEVC or AV1). */
+    var releaseCodec: String
+        get() = prefs.getString("release_codec", "any")!!.takeIf { it in setOf("any", "hevc", "avc") } ?: "any"
+        set(v) = prefs.edit().putString("release_codec", v).apply()
+
+    var releaseNoHdr: Boolean
+        get() = prefs.getBoolean("release_no_hdr", false)
+        set(v) = prefs.edit().putBoolean("release_no_hdr", v).apply()
+
+    /** Skip releases that name a dubbing language and don't carry the original one. */
+    var releaseOriginal: Boolean
+        get() = prefs.getBoolean("release_original", false)
+        set(v) = prefs.edit().putBoolean("release_original", v).apply()
+
+    /** Downloads wait while the phone is on a metered network. */
+    var downloadsWifiOnly: Boolean
+        get() = prefs.getBoolean("downloads_wifi_only", false)
+        set(v) = prefs.edit().putBoolean("downloads_wifi_only", v).apply()
+
+    /** Downloads wait below this battery level while the phone is not charging (0: never). */
+    var downloadsMinBattery: Int
+        get() = prefs.getInt("downloads_min_battery", 0)
+        set(v) = prefs.edit().putInt("downloads_min_battery", v).apply()
+
+    /** Downloads wait while the battery is too hot. */
+    var downloadsPauseHot: Boolean
+        get() = prefs.getBoolean("downloads_pause_hot", true)
+        set(v) = prefs.edit().putBoolean("downloads_pause_hot", v).apply()
+
     /** Download new versions of Aurel in the background: "off", "wifi" (unmetered networks only) or "any". Installing still asks you. */
     var autoUpdate: String
         get() = prefs.getString("auto_update", "wifi")!!.takeIf { it in setOf("off", "wifi", "any") } ?: "wifi"
@@ -190,7 +229,7 @@ class Config(ctx: Context) {
         get() = prefs.getString("update_notified", "")!!
         set(v) = prefs.edit().putString("update_notified", v).apply()
 
-    /** Monitored series: search for wanted episodes and download them on their own. */
+    /** Monitored movies and shows: search for what is wanted and download it on its own. */
     var seriesAuto: Boolean
         get() = prefs.getBoolean("series_auto", true)
         set(v) = prefs.edit().putBoolean("series_auto", v).apply()
@@ -205,22 +244,22 @@ class Config(ctx: Context) {
         get() = prefs.getInt("series_pack_min_seeders", 10)
         set(v) = prefs.edit().putInt("series_pack_min_seeders", v).apply()
 
-    /** Monitored series: the resolution after which an episode is not upgraded any more (0: never upgrade). */
+    /** Monitored titles: the resolution after which a file is not upgraded any more (0: never upgrade). */
     var seriesCutoff: Int
         get() = prefs.getInt("series_cutoff", 1080)
         set(v) = prefs.edit().putInt("series_cutoff", v).apply()
 
-    /** Monitored series: releases with fewer seeders than this are skipped. */
+    /** Monitored titles: releases with fewer seeders than this are skipped. */
     var seriesMinSeeders: Int
         get() = prefs.getInt("series_min_seeders", 1)
         set(v) = prefs.edit().putInt("series_min_seeders", v).apply()
 
-    /** Monitored series: replace an episode below the cutoff when a better release appears. */
+    /** Monitored titles: replace a file below the cutoff when a better release appears. */
     var seriesUpgrade: Boolean
         get() = prefs.getBoolean("series_upgrade", true)
         set(v) = prefs.edit().putBoolean("series_upgrade", v).apply()
 
-    /** Monitored series: a download that moved nothing for this many hours failed. */
+    /** Monitored titles: a download that moved nothing for this many hours failed. */
     var seriesStallHours: Int
         get() = prefs.getInt("series_stall_hours", 6)
         set(v) = prefs.edit().putInt("series_stall_hours", v).apply()
@@ -258,9 +297,4 @@ class Config(ctx: Context) {
     var appsDns: String
         get() = prefs.getString("apps_dns", "")!!
         set(v) = prefs.edit().putString("apps_dns", v).apply()
-
-    companion object {
-        /** Ports an app may listen on, minus the one Aurel itself uses. */
-        fun validPort(port: Int) = port in 1024..65535 && port != LibraryAddon.PORT
-    }
 }

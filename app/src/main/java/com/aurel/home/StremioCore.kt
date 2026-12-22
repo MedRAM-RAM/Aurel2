@@ -33,6 +33,8 @@ object StremioCore {
         val idPrefixes: List<String>?,
         val resources: List<Resource>,
         val catalogs: List<Catalog>,
+        /** The addon has a page for its own settings, at <address>/configure. */
+        val configurable: Boolean = false,
     ) {
         /** Whether this addon answers [resource] requests for [type] and [id]. */
         fun supports(resource: String, type: String, id: String? = null): Boolean {
@@ -109,6 +111,7 @@ object StremioCore {
             id, o.optString("name"), o.optString("version"), o.optString("description"),
             o.optString("logo").takeIf { it.startsWith("https://") || it.startsWith("http://") },
             types, o.optJSONArray("idPrefixes")?.strings(), resources, catalogs,
+            o.optJSONObject("behaviorHints")?.let { it.optBoolean("configurable") || it.optBoolean("configurationRequired") } == true,
         )
     }
 
@@ -260,24 +263,62 @@ object StremioCore {
         )
     }
 
-    data class Prefs(val maxResolution: Int = 1080, val maxSizeGb: Double = 0.0, val torrentOnly: Boolean = false)
+    /** What the user wants in, or out of, a release besides its resolution and size. */
+    data class Taste(
+        /** Words that rule a release out, and words that put it first; matched as whole words, case ignored. */
+        val blocked: List<String> = emptyList(), val preferred: List<String> = emptyList(),
+        /** "any", "hevc" (first when there is one: smaller files) or "avc" (never HEVC or AV1: older players). */
+        val codec: String = "any",
+        val noHdr: Boolean = false,
+        /** No releases that name a dubbing language, unless they also carry the original one ("MULTI"). */
+        val originalOnly: Boolean = false,
+    ) {
+        private fun words(s: Stream) = " " + MediaNameCore.spaced("${s.release} ${s.name} ${s.title}").lowercase(Locale.ROOT).replace(NOT_WORD, " ") + " "
+        private fun String.has(word: String) = contains(" " + word.lowercase(Locale.ROOT).replace(NOT_WORD, " ").trim() + " ")
+
+        fun allows(s: Stream): Boolean {
+            if (noHdr && s.quality.hdr) return false
+            if (codec == "avc" && s.quality.codec in setOf("x265", "AV1")) return false
+            if (originalOnly) MediaNameCore.parse(s.release).languages.let { l -> if ("multi" !in l && l.any { it in DUBS }) return false }
+            if (blocked.isEmpty()) return true
+            val w = words(s)
+            return blocked.none { w.has(it) }
+        }
+
+        fun bonus(s: Stream): Int {
+            val w = if (preferred.isEmpty()) "" else words(s)
+            return (if (codec == "hevc" && s.quality.codec == "x265") 45 else 0) + minOf(2, preferred.count { w.has(it) }) * 60
+        }
+
+        companion object {
+            private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
+            private val DUBS = setOf("french", "truefrench", "vff", "vfq", "german", "spanish", "latino", "castellano", "italian", "russian", "hindi", "arabic")
+
+            /** "cam, 3d,  hindi " → its words. */
+            fun parse(s: String): List<String> = s.split(',', '،', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase(Locale.ROOT) }.take(40)
+        }
+    }
+
+    data class Prefs(val maxResolution: Int = 1080, val maxSizeGb: Double = 0.0, val torrentOnly: Boolean = false, val taste: Taste = Taste()) {
+        /** Whether the user's settings allow [s]: never a camera recording, nothing over a limit. */
+        fun fits(s: Stream) = s.quality.source != "CAM" &&
+            (maxResolution <= 0 || s.quality.resolution <= maxResolution) &&
+            (maxSizeGb <= 0 || s.sizeBytes == null || s.sizeBytes <= maxSizeGb * (1L shl 30)) && taste.allows(s)
+    }
 
     /**
-     * Best first: no camera recordings, nothing above the preferred resolution or size limit while
-     * something fits, then by quality, with seeders as the tie-breaker (a dead torrent never finishes).
+     * Best first: what the settings do not allow goes last (a screen still shows it), dead torrents after
+     * live ones, then by quality and the user's preferences, with seeders as the tie-breaker.
      */
     fun rank(streams: List<Stream>, prefs: Prefs): List<Stream> {
-        val usable = streams.filter { !prefs.torrentOnly || it.torrent }.distinctBy { it.infoHash?.let { h -> "$h:${it.fileIdx}" } ?: it.url }
-        fun fits(s: Stream) = s.quality.source != "CAM" &&
-            (prefs.maxResolution <= 0 || s.quality.resolution <= prefs.maxResolution) &&
-            (prefs.maxSizeGb <= 0 || s.sizeBytes == null || s.sizeBytes <= prefs.maxSizeGb * (1L shl 30))
+        class Ranked(val s: Stream, val fits: Boolean, val score: Int)
         fun seedScore(s: Stream) = when (val n = s.seeders) { null -> 0; 0 -> -400; else -> minOf(60, (Math.log10(n.toDouble() + 1) * 25).toInt()) }
-        return usable.sortedWith(
-            compareByDescending<Stream> { fits(it) }
-                .thenByDescending { if (it.seeders == 0) 0 else 1 }
-                .thenByDescending { it.quality.score + seedScore(it) }
-                .thenByDescending { it.seeders ?: 0 }
-        )
+        return streams.asSequence().filter { !prefs.torrentOnly || it.torrent }.distinctBy { it.infoHash?.let { h -> "$h:${it.fileIdx}" } ?: it.url }
+            .map { Ranked(it, prefs.fits(it), it.quality.score + seedScore(it) + prefs.taste.bonus(it)) }
+            .sortedWith(
+                compareByDescending<Ranked> { it.fits }.thenByDescending { if (it.s.seeders == 0) 0 else 1 }
+                    .thenByDescending { it.score }.thenByDescending { it.s.seeders ?: 0 }
+            ).map { it.s }.toList()
     }
 
     /** "tt0944947:1:2" for an episode, "tt0133093" for a movie. */

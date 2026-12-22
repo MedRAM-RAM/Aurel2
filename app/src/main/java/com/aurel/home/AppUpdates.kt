@@ -2,250 +2,70 @@ package com.aurel.home
 
 import android.content.Context
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Resolves update status for installed catalog apps without blocking the screens.
- *
- * Pinned apps (`oci`, `stamp`) and `manual` apps are evaluated locally in memory; online apps
- * (`apk`, `pypi`) are checked asynchronously and cached for [CHECK_EVERY_MS].
- */
+/** Which installed apps have a newer version in Alpine's repositories. Checked in the background and kept in memory. */
 object AppUpdates {
     private const val CHECK_EVERY_MS = 6 * 3600_000L
-    private val ONLINE_KINDS = setOf("apk", "pypi")
 
-    private val onlineCache = ConcurrentHashMap<String, AppUpdatesCore.UpdateInfo>()
+    private val known = ConcurrentHashMap<String, AppUpdatesCore.UpdateInfo>()
     @Volatile var checking = false; private set
-    @Volatile private var lastNetworkCheckMs = 0L
+    @Volatile private var lastCheck = 0L
 
-    fun statusFor(ctx: Context, apps: Apps, alpine: Alpine, app: AppDef): AppUpdatesCore.UpdateInfo? {
+    fun statusFor(apps: Apps, alpine: Alpine, app: AppDef): AppUpdatesCore.UpdateInfo? {
         if (!apps.isInstalled(app)) return null
-        val nowSec = System.currentTimeMillis() / 1000
-        val spec = app.update
-        return when (spec.kind) {
-            "manual" -> AppUpdatesCore.UpdateInfo(AppUpdatesCore.STATUS_UNKNOWN, checkedAt = nowSec)
-            "oci" -> {
-                val refs = app.images.keys.associateWith { key -> Oci.installedRef(apps.imageDir(app, key)) }
-                AppUpdatesCore.checkOci(app.images, refs, nowSec)
-            }
-            "stamp" -> stampStatus(ctx, alpine, app, spec, nowSec)
-            "apk" -> onlineCache[app.id] ?: AppUpdatesCore.UpdateInfo(
-                status = if (checking) AppUpdatesCore.STATUS_CHECKING else AppUpdatesCore.STATUS_UNKNOWN,
-                installedVersion = spec.packages.firstOrNull()?.let { readApkInstalled(alpine)[it] },
-            )
-            "pypi" -> onlineCache[app.id] ?: AppUpdatesCore.UpdateInfo(
-                status = if (checking) AppUpdatesCore.STATUS_CHECKING else AppUpdatesCore.STATUS_UNKNOWN,
-                installedVersion = readPypiInstalled(alpine, spec).first,
-            )
-            else -> AppUpdatesCore.UpdateInfo(AppUpdatesCore.STATUS_UNKNOWN, checkedAt = nowSec)
-        }
+        val info = known[app.id]
+        if (info != null && !checking) return info
+        return AppUpdatesCore.UpdateInfo(
+            if (checking) AppUpdatesCore.STATUS_CHECKING else AppUpdatesCore.STATUS_UNKNOWN,
+            info?.installedVersion ?: app.packages.firstOrNull()?.let { installed(alpine)[it] }, info?.availableVersion, checkedAt = info?.checkedAt ?: 0,
+        )
     }
 
-    fun eligibleApps(ctx: Context, apps: Apps, alpine: Alpine): List<AppDef> =
-        apps.installed().filter { statusFor(ctx, apps, alpine, it)?.eligible == true }
+    fun eligibleApps(apps: Apps): List<AppDef> = apps.installed().filter { known[it.id]?.eligible == true }
 
     fun invalidate(appId: String? = null) {
-        synchronized(this) {
-            if (appId == null) onlineCache.clear() else onlineCache.remove(appId)
-            lastNetworkCheckMs = 0L
-        }
+        if (appId == null) known.clear() else known.remove(appId)
+        lastCheck = 0
     }
 
-    /** Starts a background check for installed `apk` and `pypi` apps if due or [force]d; never blocks. */
+    /** Starts a background check if one is due or [force]d; never blocks. */
     fun maybeCheckAsync(ctx: Context, force: Boolean = false): Boolean {
-        val appCtx = ctx.applicationContext
-        val paths = Paths(appCtx)
-        val apps = Apps(appCtx, paths)
-        val onlineInstalled = apps.installed().filter { it.update.kind in ONLINE_KINDS }
-        if (onlineInstalled.isEmpty() || Jobs.running) return false
-
-        val previous = HashMap<String, AppUpdatesCore.UpdateInfo?>()
+        val app = ctx.applicationContext
+        val paths = Paths(app)
+        val installed = Apps(app, paths).installed()
         synchronized(this) {
             if (checking) return true
-            if (Jobs.running) return false
-            val now = System.currentTimeMillis()
-            val allCached = onlineInstalled.all { onlineCache.containsKey(it.id) }
-            if (!force && allCached && now - lastNetworkCheckMs <= CHECK_EVERY_MS) return false
+            if (installed.isEmpty() || Jobs.running) return false
+            if (!force && installed.all { known.containsKey(it.id) } && System.currentTimeMillis() - lastCheck <= CHECK_EVERY_MS) return false
             checking = true
-            val alpine = Alpine(appCtx, paths)
-            val apkInstalled = if (onlineInstalled.any { it.update.kind == "apk" }) readApkInstalled(alpine) else emptyMap()
-            for (app in onlineInstalled) {
-                val prev = onlineCache[app.id]
-                previous[app.id] = prev
-                val instVer = prev?.installedVersion ?: when (app.update.kind) {
-                    "apk" -> app.update.packages.firstOrNull()?.let { apkInstalled[it] }
-                    "pypi" -> readPypiInstalled(alpine, app.update).first
-                    else -> null
-                }
-                onlineCache[app.id] = AppUpdatesCore.UpdateInfo(
-                    status = AppUpdatesCore.STATUS_CHECKING,
-                    installedVersion = instVer,
-                    availableVersion = prev?.availableVersion,
-                    checkedAt = prev?.checkedAt ?: 0L,
-                )
-            }
         }
-
         Thread({
-            var completed = false
             try {
-                completed = runOnlineChecks(appCtx, previous)
+                check(Alpine(app, paths), installed)
             } finally {
-                synchronized(this) {
-                    for ((id, prev) in previous) {
-                        if (onlineCache[id]?.status == AppUpdatesCore.STATUS_CHECKING) {
-                            if (prev != null) onlineCache[id] = prev else onlineCache.remove(id)
-                        }
-                    }
-                    if (completed) lastNetworkCheckMs = System.currentTimeMillis() else lastNetworkCheckMs = 0L
-                    checking = false
-                }
+                checking = false
             }
         }, "app-update-check").apply { isDaemon = true; start() }
         return true
     }
 
-    private fun runOnlineChecks(ctx: Context, previous: Map<String, AppUpdatesCore.UpdateInfo?>): Boolean {
-        val paths = Paths(ctx)
-        val apps = Apps(ctx, paths)
-        val alpine = Alpine(ctx, paths)
-        val installed = apps.installed()
-        val nowSec = System.currentTimeMillis() / 1000
-        var completed = true
-
-        fun restore(appsToRestore: List<AppDef>) {
-            completed = false
-            for (app in appsToRestore) {
-                val prev = previous[app.id]
-                if (prev != null) onlineCache[app.id] = prev else onlineCache.remove(app.id)
-            }
-        }
-
-        val apkApps = installed.filter { it.update.kind == "apk" }
-        if (apkApps.isNotEmpty()) {
-            val apkInstalled = readApkInstalled(alpine)
-            if (!alpine.installed) {
-                for (app in apkApps) {
-                    onlineCache[app.id] = AppUpdatesCore.UpdateInfo(
-                        status = AppUpdatesCore.STATUS_ERROR,
-                        error = "Alpine is not installed",
-                        checkedAt = nowSec,
-                    )
-                }
-            } else if (Jobs.running) {
-                restore(apkApps)
-            } else {
-                val lines = mutableListOf<String>()
-                try {
-                    val rc = alpine.run("apk update && apk version -l '<'", lines::add)
-                    if (rc == 0) {
-                        val upgradable = AppUpdatesCore.parseApkUpgradable(lines.joinToString("\n"), apkInstalled)
-                        for (app in apkApps) {
-                            onlineCache[app.id] = AppUpdatesCore.checkApk(app.update.packages, apkInstalled, upgradable, nowSec)
-                        }
-                    } else if (Jobs.running) {
-                        restore(apkApps)
-                    } else {
-                        val reason = lines.lastOrNull { it.isNotBlank() }?.trim() ?: "apk update exited with $rc"
-                        for (app in apkApps) {
-                            val instVer = app.update.packages.firstOrNull()?.let { apkInstalled[it] }
-                            onlineCache[app.id] = AppUpdatesCore.UpdateInfo(
-                                status = AppUpdatesCore.STATUS_ERROR,
-                                installedVersion = instVer,
-                                error = reason,
-                                checkedAt = nowSec,
-                            )
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (Jobs.running) {
-                        restore(apkApps)
-                    } else {
-                        val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                        for (app in apkApps) {
-                            val instVer = app.update.packages.firstOrNull()?.let { apkInstalled[it] }
-                            onlineCache[app.id] = AppUpdatesCore.UpdateInfo(
-                                status = AppUpdatesCore.STATUS_ERROR,
-                                installedVersion = instVer,
-                                error = reason,
-                                checkedAt = nowSec,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val pypiApps = installed.filter { it.update.kind == "pypi" }
-        if (pypiApps.isNotEmpty()) {
-            val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-                .getOrNull().orEmpty().ifEmpty { "unknown" }
-            val userAgent = "Aurel/$versionName"
-            for (app in pypiApps) {
-                val (instVer, pyVer) = readPypiInstalled(alpine, app.update)
-                val pkg = app.update.packageName
-                if (pkg == null) {
-                    onlineCache[app.id] = AppUpdatesCore.UpdateInfo(AppUpdatesCore.STATUS_UNKNOWN, instVer, checkedAt = nowSec)
-                    continue
-                }
-                try {
-                    val conn = (URL("https://pypi.org/pypi/$pkg/json").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        setRequestProperty("User-Agent", userAgent)
-                        setRequestProperty("Accept", "application/json")
-                    }
-                    try {
-                        if (conn.responseCode != 200) throw IOException("PyPI returned HTTP ${conn.responseCode}")
-                        val body = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                        onlineCache[app.id] = AppUpdatesCore.checkPypi(instVer, body, pyVer, nowSec)
-                    } finally {
-                        conn.disconnect()
-                    }
-                } catch (e: Exception) {
-                    val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                    onlineCache[app.id] = AppUpdatesCore.UpdateInfo(
-                        status = AppUpdatesCore.STATUS_ERROR,
-                        installedVersion = instVer,
-                        error = reason,
-                        checkedAt = nowSec,
-                    )
-                }
-            }
-        }
-        return completed
+    private fun check(alpine: Alpine, apps: List<AppDef>) {
+        val versions = installed(alpine); val now = System.currentTimeMillis() / 1000
+        val lines = mutableListOf<String>()
+        val failure = if (!alpine.installed) "Alpine is not installed" else runCatching {
+            val rc = alpine.run("apk update && apk version -l '<'", lines::add)
+            if (rc == 0) null else lines.lastOrNull { it.isNotBlank() }?.trim() ?: "apk update exited with $rc"
+        }.getOrElse { it.message ?: it.javaClass.simpleName }
+        // An install started meanwhile holds apk's lock: its failure says nothing, and it checks again when done.
+        if (failure != null && Jobs.running) return
+        val upgradable = AppUpdatesCore.parseApkUpgradable(lines.joinToString("\n"), versions)
+        for (a in apps) known[a.id] =
+            if (failure == null) AppUpdatesCore.checkApk(a.packages, versions, upgradable, now)
+            else AppUpdatesCore.UpdateInfo(AppUpdatesCore.STATUS_ERROR, a.packages.firstOrNull()?.let { versions[it] }, error = failure, checkedAt = now)
+        lastCheck = System.currentTimeMillis()
     }
 
-    private fun stampStatus(
-        ctx: Context,
-        alpine: Alpine,
-        app: AppDef,
-        spec: UpdateSpec,
-        nowSec: Long,
-    ): AppUpdatesCore.UpdateInfo {
-        val file = AppUpdatesCore.guestFile(alpine.root, spec.file)
-        val installedStamp = if (alpine.installed && file != null && file.isFile) {
-            runCatching { file.readText() }.getOrNull()
-        } else {
-            null
-        }
-        val (expectedStamp, displayVersion) = when {
-            spec.target != null -> spec.target to null
-            else -> return AppUpdatesCore.UpdateInfo(AppUpdatesCore.STATUS_UNKNOWN, checkedAt = nowSec)
-        }
-        return AppUpdatesCore.checkStamp(installedStamp, expectedStamp, displayVersion, nowSec)
-    }
-
-    private fun readApkInstalled(alpine: Alpine): Map<String, String> {
-        if (!alpine.installed) return emptyMap()
-        val db = File(alpine.root, "lib/apk/db/installed")
-        if (!db.isFile) return emptyMap()
-        return runCatching { AppUpdatesCore.parseApkInstalled(db.readText()) }.getOrDefault(emptyMap())
-    }
-
-    private fun readPypiInstalled(alpine: Alpine, spec: UpdateSpec): Pair<String?, String?> =
-        if (alpine.installed) AppUpdatesCore.readPypiInstalled(alpine.root, spec.venv, spec.packageName) else null to null
+    private fun installed(alpine: Alpine): Map<String, String> =
+        runCatching { AppUpdatesCore.parseApkInstalled(File(alpine.root, "lib/apk/db/installed").readText()) }.getOrDefault(emptyMap())
 }

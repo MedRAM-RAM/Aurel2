@@ -57,7 +57,7 @@ class ServerService : Service() {
 
         fun install(ctx: Context, app: AppDef) = startJob(ctx, ACTION_INSTALL, app)
 
-        /** Brings [app] to the newest version: its Alpine packages, images and install script. Data is kept. */
+        /** Brings [app] to the newest version: its Alpine packages and install script. Data is kept. */
         fun update(ctx: Context, app: AppDef) = startJob(ctx, ACTION_UPDATE, app)
 
         /** Updates each app in [ids] sequentially inside a single batched server restart. */
@@ -87,10 +87,6 @@ class ServerService : Service() {
         }
 
         @Volatile private var current: ServerService? = null
-
-        /** Runs [block] on the job queue, after any install or deploy already queued; null if the service is off. */
-        fun submitJob(block: () -> Unit): java.util.concurrent.Future<*>? =
-            current?.installer?.let { try { it.submit(block) } catch (_: java.util.concurrent.RejectedExecutionException) { null } }
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, ServerService::class.java))
@@ -179,12 +175,7 @@ class ServerService : Service() {
         val alpine = Alpine(this, paths)
         if (alpine.installed) {
             alpine.refresh()
-            val apps = Apps(this, paths)
-            for (app in apps.installed()) for (key in app.images.keys) {
-                apps.imageDir(app, key).takeIf { it.isDirectory }?.let(alpine::prepareRootfs)
-            }
         }
-        alpine.refreshShellRc()
         val cfg = Config(this)
         val next = Supervisor(paths, Services.enabled(this, paths, cfg))
         if (stopping) return
@@ -220,27 +211,25 @@ class ServerService : Service() {
                 if (rc == 0) null else "install script exited with $rc"
             } else if (action == ACTION_UPDATE) {
                 if (!apps.isInstalled(app)) throw java.io.IOException("${app.name} isn't installed")
-                // Stop it first: packages and images are replaced under it.
+                // Stop it first: packages are replaced under it.
                 apps.markInstalled(app, false)
                 worker.submit { shutdown(); launch() }.get()
                 try {
                     Jobs.line("Upgrading Alpine packages")
                     val rc = alpine.run("apk update && apk upgrade --no-cache", Jobs::line)
                     if (rc != 0) throw java.io.IOException("apk upgrade exited with $rc")
-                    installApp(app, apps, alpine, paths)
+                    installApp(app, apps, alpine)
                 } finally {
                     // An app that was installed stays installed, even if the update failed half way.
                     apps.markInstalled(app, true)
                 }
             } else if (install) {
-                installApp(app, apps, alpine, paths)
+                installApp(app, apps, alpine)
             } else {
                 // Stop it before deleting its files.
                 apps.markInstalled(app, false)
                 worker.submit { shutdown(); launch() }.get()
                 val rc = alpine.run(app.uninstall, Jobs::line)
-                // Images are just programs; the app's data lives in appdata/ and is kept.
-                for (key in app.images.keys) alpine.removeGuestHost(apps.imageDir(app, key))
                 if (deleteData) wipe(app, apps, alpine, deleteLibrary)
                 if (rc == 0) null else "uninstall script exited with $rc"
             }
@@ -273,24 +262,22 @@ class ServerService : Service() {
         try {
             worker.submit { shutdown(); launch() }.get()
             var apkUpgradeError: String? = null
-            if (targets.any { it.update.kind == "apk" }) {
-                Jobs.line("Upgrading Alpine packages")
-                try {
-                    alpine.ensure(Jobs::line)
-                    val rc = alpine.run("apk update && apk upgrade --no-cache", Jobs::line)
-                    if (rc != 0) apkUpgradeError = "apk upgrade exited with $rc"
-                } catch (e: Exception) {
-                    apkUpgradeError = e.message ?: e.toString()
-                }
+            Jobs.line("Upgrading Alpine packages")
+            try {
+                alpine.ensure(Jobs::line)
+                val rc = alpine.run("apk update && apk upgrade --no-cache", Jobs::line)
+                if (rc != 0) apkUpgradeError = "apk upgrade exited with $rc"
+            } catch (e: Exception) {
+                apkUpgradeError = e.message ?: e.toString()
             }
             targets.forEachIndexed { index, app ->
                 Jobs.step("Updating (${index + 1}/${targets.size}): ${app.name}")
-                val err = if (app.update.kind == "apk" && apkUpgradeError != null) {
+                val err = if (apkUpgradeError != null) {
                     Jobs.line("Skipped ${app.name}: $apkUpgradeError")
                     apkUpgradeError
                 } else {
                     try {
-                        installApp(app, apps, alpine, paths)
+                        installApp(app, apps, alpine)
                     } catch (e: Exception) {
                         e.message ?: e.toString()
                     }
@@ -318,29 +305,16 @@ class ServerService : Service() {
         AppUpdates.maybeCheckAsync(this, force = true)
     }
 
-    /** Pulls [app]'s images and runs its install script; returns an error, or null. */
-    private fun installApp(app: AppDef, apps: Apps, alpine: Alpine, paths: Paths): String? {
-        val arch = Oci.archFor(paths.libDir)
-        if (app.arches.isNotEmpty() && arch !in app.arches) {
-            throw java.io.IOException("${app.name} isn't available for this phone's CPU ($arch)")
-        }
+    /** Runs [app]'s install script; returns an error, or null. */
+    private fun installApp(app: AppDef, apps: Apps, alpine: Alpine): String? {
         alpine.ensure(Jobs::line)
-        for ((key, ref) in app.images) {
-            val dir = apps.imageDir(app, key)
-            if (Oci.isUpToDate(dir, ref)) {
-                Jobs.line("$ref already up to date")
-            } else {
-                Oci(arch).pull(ref, dir, Jobs::line)
-            }
-            alpine.prepareRootfs(dir)
-        }
         val rc = alpine.run(app.install, Jobs::line)
         if (rc == 0) apps.markInstalled(app, true)
         return if (rc == 0) null else "install script exited with $rc"
     }
 
     /**
-     * Deletes [app]'s settings and database (in Alpine and in appdata/) and, with
+     * Deletes [app]'s settings and database  and, with
      * [deleteLibrary], the contents of its library folder. The library folder itself stays, as
      * it may be one the user picked.
      */
@@ -350,12 +324,6 @@ class ServerService : Service() {
             Jobs.line("Deleting $p")
             alpine.removeGuest(p)
         }
-        apps.dataDir(app).listFiles().orEmpty()
-            .filter { library == null || it.canonicalFile != library }
-            .forEach {
-                Jobs.line("Deleting ${it.name}")
-                alpine.removeGuestHost(it)
-            }
         if (deleteLibrary && library != null && library.isDirectory) {
             Jobs.line("Deleting everything in the library")
             library.listFiles().orEmpty().forEach(alpine::removeGuestHost)

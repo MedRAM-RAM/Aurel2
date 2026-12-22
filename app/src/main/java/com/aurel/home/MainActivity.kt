@@ -247,7 +247,7 @@ class MainActivity : MobileActivity() {
         if (names != serviceRows.keys.toList()) {
             services.removeAllViews(); serviceRows.clear()
             for (d in daemons) {
-                val row = design.listRow(iconFor(d.spec.name), serviceName(d.spec.name), null, Trailing.None) { serviceSheet(d.spec.name) }
+                val row = design.listRow(Icon.Apps, serviceName(d.spec.name), null, Trailing.None) { serviceSheet(d.spec.name) }
                 val pill = design.pill()
                 row.end.addView(pill.view, design.lp(-2, -2, start = Space.SM))
                 services.item(row.view)
@@ -351,19 +351,11 @@ class MainActivity : MobileActivity() {
         Supervisor.State.BACKOFF -> getString(R.string.state_retrying) to Tone.Error
     }
 
-    private fun iconFor(name: String) = Icon.Apps
-
     private val catalog by lazy { runCatching { Apps(this, Paths(this)).catalog }.getOrDefault(emptyList()) }
 
     /** What people call a service: app names from the catalog, not supervisor ids like "qbittorrent". */
     private fun serviceName(name: String): String {
         catalog.firstOrNull { it.id == name }?.let { return it.name }
-        // An app with several processes: "<id>-server" is the app itself, the rest are its helpers.
-        catalog.firstOrNull { a -> a.services.isNotEmpty() && name.startsWith("${a.id}-") }?.let { a ->
-            val part = name.removePrefix("${a.id}-")
-            return if (part == "server") a.name else "${a.name} · $part"
-        }
-        if (name.startsWith("deploy-")) return getString(R.string.home_service_site, name.removePrefix("deploy-"))
         return name.replaceFirstChar { it.uppercase() }
     }
 }

@@ -6,34 +6,6 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * One process of a multi-service app. It runs in the pulled [image] (a key of
- * [AppDef.images]) or, without one, in Alpine. [run] replaces the image's own command;
- * [args] are appended to it. [binds] map "@data/<dir>" (kept in files/appdata/<app>/<dir>) or
- * "@storage" (the app's data location) onto guest paths. Env values may use {{secret}}, a
- * random per-app password.
- */
-class ServiceDef(
-    val name: String,
-    val image: String?,
-    val run: List<String>?,
-    val args: List<String>,
-    val env: Map<String, String>,
-    val binds: List<Pair<String, String>>,
-    val sysvipc: Boolean,
-)
-
-/** How an app's updates are detected: "apk", "oci", "stamp", "pypi", or "manual". */
-class UpdateSpec(
-    val kind: String,
-    val packages: List<String> = emptyList(),
-    val file: String? = null,
-    val target: String? = null,
-    val source: String? = null,
-    val packageName: String? = null,
-    val venv: String? = null,
-)
-
-/**
  * An installable app from assets/apps.json. Scripts and [run] execute inside Alpine.
  * [storagePath] is the directory in Alpine holding the app's bulk data, which the user can move
  * to another volume; it is described to them as [storageLabel].
@@ -57,21 +29,11 @@ class AppDef(
     /** A log line worth surfacing (like a generated password): regex plus text with $1. */
     val noticePattern: Regex?,
     val noticeText: String?,
-    /** Container images to pull, by key, for [services]. */
-    val images: Map<String, String>,
-    /** Processes to run; empty means one process: [run] in Alpine. */
-    val services: List<ServiceDef>,
-    /** Registry architectures the app supports; empty means all. */
-    val arches: List<String>,
-    val update: UpdateSpec = UpdateSpec(if (images.isNotEmpty()) "oci" else "manual"),
-    /** Whether the app can be opened directly via http://<host>:<port>. */
+    /** The Alpine packages an update brings; the first one's version is the app's. */
+    val packages: List<String>,
+    /** Whether the app has a page to open at http://<host>:<port>. */
     val openable: Boolean = true,
-    /** Connection credentials for services without their own web UI. */
-    val connection: ModuleConnection? = null,
 ) {
-    /** Supervisor names of this app's processes. */
-    val serviceNames get() = if (services.isEmpty()) listOf(id) else services.map { "$id-${it.name}" }
-
     /** Settings key and folder name for this app's data location. */
     val storageKey get() = storageShared ?: id
     val storageFolder get() = storageShared ?: name
@@ -83,42 +45,11 @@ class Apps(ctx: Context, private val paths: Paths) {
 
     private val dir = File(paths.root, "apps").also { it.mkdirs() }
 
-    /** Where [app]'s image [key] is unpacked. */
-    fun imageDir(app: AppDef, key: String) = File(paths.root, "images/${app.id}-$key")
-
-    /** Persistent data of [app] that lives outside Alpine and its images. */
-    fun dataDir(app: AppDef) = File(paths.root, "appdata/${app.id}")
-
-    /** A random password for [app], created on first use. */
-    fun secret(app: AppDef): String {
-        val f = File(dataDir(app).also { it.mkdirs() }, ".secret")
-        if (!f.exists()) {
-            val rnd = java.security.SecureRandom()
-            val alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-            f.writeText((1..24).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString(""))
-        }
-        return f.readText().trim()
-    }
-
     /** The folder with [app]'s library (media, photos), wherever the user put it; null if it has none. */
     fun libraryDir(app: AppDef, cfg: Config, alpine: Alpine): File? {
         val path = app.storagePath ?: return null
         return cfg.storageDir(app)?.let(::File)
-            ?: if (app.services.isEmpty()) File(alpine.root, path.trimStart('/')) else File(dataDir(app), "storage")
-    }
-
-    /**
-     * What moves with [app] to another phone: its settings and database folders and, with
-     * [library], its library. The parts are named by position, so both phones must run the same
-     * catalog (the cluster requires the same Aurel version).
-     */
-    fun archiveRoots(app: AppDef, cfg: Config, alpine: Alpine, library: Boolean): List<AppArchive.Root> {
-        val lib = libraryDir(app, cfg, alpine)
-        return buildList {
-            app.data.forEachIndexed { i, p -> add(AppArchive.Root("data$i", File(alpine.root, p.trim('/')), lib)) }
-            add(AppArchive.Root("appdata", dataDir(app), lib))
-            if (library && lib != null) add(AppArchive.Root("library", lib))
-        }
+            ?: File(alpine.root, path.trimStart('/'))
     }
 
     /** Other installed apps using the same library as [app]. */
@@ -138,7 +69,6 @@ class Apps(ctx: Context, private val paths: Paths) {
             val arr = JSONArray(json)
             return (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                val images = o.optJSONObject("images")?.toMap().orEmpty()
                 AppDef(
                     id = o.getString("id"),
                     name = o.getString("name"),
@@ -155,45 +85,22 @@ class Apps(ctx: Context, private val paths: Paths) {
                     storageShared = o.optJSONObject("storage")?.optString("shared")?.ifEmpty { null },
                     noticePattern = o.optJSONObject("notice")?.getString("pattern")?.let(::Regex),
                     noticeText = o.optJSONObject("notice")?.getString("text"),
-                    images = images,
-                    services = o.optJSONArray("services")?.let { a -> (0 until a.length()).map { service(a.getJSONObject(it)) } }.orEmpty(),
-                    arches = o.optJSONArray("arches")?.strings().orEmpty(),
-                    update = updateSpec(o.optJSONObject("update"), images),
+                    packages = o.getJSONObject("update").getJSONArray("packages").strings(),
                     openable = o.optBoolean("openable", true),
-                    connection = o.optJSONObject("connection")?.let { connection ->
-                        ModuleConnection(connection.getString("username"), connection.getString("passwordFile"))
-                    },
                 )
             }
         }
 
-        private fun updateSpec(o: JSONObject?, images: Map<String, String>): UpdateSpec {
-            if (o == null) return UpdateSpec(if (images.isNotEmpty()) "oci" else "manual")
-            return UpdateSpec(
-                kind = o.optString("kind").ifEmpty { if (images.isNotEmpty()) "oci" else "manual" },
-                packages = o.optJSONArray("packages")?.strings().orEmpty(),
-                file = o.optString("file").ifEmpty { null },
-                target = o.optString("target").ifEmpty { null },
-                source = o.optString("source").ifEmpty { null },
-                packageName = o.optString("package").ifEmpty { null },
-                venv = o.optString("venv").ifEmpty { null },
-            )
-        }
-
-        private fun service(o: JSONObject) = ServiceDef(
-            name = o.getString("name"),
-            image = o.optString("image").ifEmpty { null },
-            run = o.optJSONArray("run")?.strings(),
-            args = o.optJSONArray("args")?.strings().orEmpty(),
-            env = o.optJSONObject("env")?.toMap().orEmpty(),
-            binds = o.optJSONArray("binds")?.let { a ->
-                (0 until a.length()).map { a.getJSONArray(it).let { b -> b.getString(0) to b.getString(1) } }
-            }.orEmpty(),
-            sysvipc = o.optBoolean("sysvipc"),
-        )
-
         private fun JSONArray.strings() = (0 until length()).map(::getString)
 
         private fun JSONObject.toMap(): Map<String, String> = keys().asSequence().associateWith(::getString)
+
+        /** Alpine's name for the CPU the app runs as. */
+        fun archFor(nativeLibDir: File) = when (nativeLibDir.name) {
+            "arm64" -> "arm64"
+            "arm" -> "arm"
+            "x86_64" -> "amd64"
+            else -> throw java.io.IOException("unsupported CPU ${nativeLibDir.name}")
+        }
     }
 }

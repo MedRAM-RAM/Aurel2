@@ -199,13 +199,6 @@
     <string name="settings_app_lock_off">قفل التطبيق متوقف</string>
     <string name="apps_search">البحث في التطبيقات</string>
     <string name="apps_no_matches">لا توجد تطبيقات مطابقة</string>
-    <string name="apps_mosquitto_description">وسيط MQTT لأنظمة Home Assistant وZigbee2MQTT وأجهزة المنزل الذكي الأخرى.</string>
-    <string name="apps_mosquitto_resource_note">يزداد استخدام الذاكرة مع عدد الأجهزة المتصلة والرسائل في قائمة الانتظار.</string>
-    <string name="apps_connection_details">المنفذ %1$d\nاسم المستخدم %2$s\nكلمة المرور الافتراضية %3$s</string>
-    <string name="apps_minecraft_description">استضف خادم Minecraft Java Edition بإصدار %1$s باستخدام Paper. راجع اتفاقية ترخيص Minecraft واضبط eula=true في مجلد Minecraft ضمن «الملفات».</string>
-    <string name="apps_minecraft_resource_note">يزداد استخدام المعالج عند إنشاء العوالم. الحد الافتراضي لذاكرة كومة Java هو 1 GB.</string>
-    <string name="apps_filex_description">شارك الملفات عبر الروابط والطلبات، وأدر الحسابات بصلاحيات لكل مجلد، واستخدم WebDAV.</string>
-    <string name="apps_filex_resource_note">تزداد حمولة المعالج أثناء الفهرسة وإنشاء الصور المصغّرة بعد رفع ملفات كبيرة.</string>
     <string name="nav_discover">اكتشف</string>
     <string name="nav_library">المكتبة</string>
     <string name="common_remove">إزالة</string>
@@ -248,7 +241,7 @@
     <string name="title_best">الأنسب</string>
     <string name="title_not_downloadable">لا يمكن تنزيله</string>
     <string name="title_not_downloadable_body">هذا المصدر ليس تورنت يقبله عميلك. ثبّت aria2 أو اختر تورنت.</string>
-    <string name="title_no_addons">لا توجد إضافة مصادر. أضف واحدة من الإضافات في اكتشف.</string>
+    <string name="title_no_addons">لا توجد إضافة مصادر. أضف واحدة من الإعدادات ثم الإضافات</string>
     <string name="title_no_streams">لم تُعثر مصادر لهذا العنوان.</string>
     <string name="lib_log">سجل المنظّم</string>
     <string name="lib_preview">معاينة</string>
@@ -769,4 +762,26 @@
     <string name="backup_bad_file">تعذّرت قراءة النسخة الاحتياطية. الحد الأقصى ١ ميغابايت.</string>
     <string name="dl_confirm_file">هل تريد إضافة الملف المرسل من تطبيق آخر إلى قائمة التنزيلات؟</string>
     <string name="lib_state_partial">أُضيف جزئيًا</string>
+    <string name="err_no_client">ثبّت qBittorrent أو aria2 أولاً من صفحة التطبيقات</string>
+    <string name="err_client_off">%1$s لا يعمل. شغّل الخادم ثم أعد المحاولة</string>
+    <string name="err_nothing_to_download">لا يوجد في هذا المصدر ما يمكن تنزيله</string>
+    <string name="err_direct_needs_aria2">الروابط المباشرة تحتاج aria2: ثبّته أو اختر تورنت</string>
+    <string name="err_already_downloading">قيد التنزيل بالفعل: %1$s</string>
+    <string name="err_addons_offline">تعذر الوصول إلى أي إضافة مصادر. تحقق من اتصال الإنترنت</string>
+    <string name="err_no_pack">لا توجد حزمة موسم تناسب إعدادات الجودة</string>
+    <string name="err_nothing_fits">وُجد %1$d مصدر ولا يناسب أي منها إعدادات الجودة. اختر بنفسك أو غيّر الحدود من الإعدادات</string>
+    <string name="err_no_subtitle_langs">اختر لغات الترجمة من الإعدادات أولاً</string>
+    <string name="err_not_in_library">هذا العنوان ليس في المكتبة</string>
+    <string name="err_offline">لا يوجد اتصال بالإنترنت</string>
+    <string name="err_no_meta">لا توجد إضافة تعرف هذا العنوان</string>
+    <string name="err_organizing">الترتيب جارٍ بالفعل</string>
+    <string name="err_server_off">الخادم متوقف. شغّله أولاً</string>
+    <string name="notice_failed">فشل التنزيل: %1$s</string>
+    <string name="reason_novideo">لا يحتوي على فيديو</string>
+    <string name="reason_sample">لا يحتوي إلا على عينة</string>
+    <string name="reason_lower">في المكتبة نسخة أفضل</string>
+    <string name="reason_duplicate">هذه النسخة موجودة في المكتبة</string>
+    <string name="app_jellyfin">يشغّل أفلامك ومسلسلاتك على أي جهاز: التلفاز والهاتف والمتصفح. المكتبة تمتلئ وحدها.</string>
+    <string name="app_qbittorrent">ينزّل التورنت إلى مجلد المكتبة ويواصل مشاركته.</string>
+    <string name="app_aria2">ينزّل التورنت والملفات العادية بعدة اتصالات، وبذاكرة نحو 10 م.ب.</string>
 </resources>
