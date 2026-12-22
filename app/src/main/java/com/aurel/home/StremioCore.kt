@@ -105,8 +105,8 @@ object StremioCore {
             }
         }.orEmpty()
         val id = o.optString("id")
-        require(!(o.has("scrapers") && !o.has("resources"))) { "This is a Nuvio plugin repository (JavaScript scrapers), which can't run here. Stremio addons, including the ones Nuvio uses, work." }
-        require(id.isNotEmpty() && o.has("name")) { "This is not a Stremio addon manifest" }
+        if (o.has("scrapers") && !o.has("resources")) throw Told(R.string.err_nuvio_plugin)
+        if (id.isEmpty() || !o.has("name")) throw Told(R.string.err_not_addon)
         return Manifest(
             id, o.optString("name"), o.optString("version"), o.optString("description"),
             o.optString("logo").takeIf { it.startsWith("https://") || it.startsWith("http://") },

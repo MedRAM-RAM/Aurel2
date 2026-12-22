@@ -43,7 +43,6 @@ class AddonPool(threads: Int = 12, private val clock: () -> Long = System::curre
         try { return task.get() as T } catch (e: ExecutionException) { throw e.cause ?: e }
     }
 
-    fun forget() = synchronized(kept) { kept.clear() }
 
     // --- health --------------------------------------------------------------------------------
 
@@ -54,6 +53,9 @@ class AddonPool(threads: Int = 12, private val clock: () -> Long = System::curre
 
     /** False while an addon that failed [MAX_FAILS] times in a row is left alone: five minutes, then doubling up to an hour. */
     fun rested(addon: String) = health(addon).until <= clock()
+
+    /** Asks every addon again: their failures were the network's. */
+    fun forgive() = health.clear()
 
     /** Runs one request to [addon] and records how it went. */
     fun <T> ask(addon: String, block: () -> T): T {

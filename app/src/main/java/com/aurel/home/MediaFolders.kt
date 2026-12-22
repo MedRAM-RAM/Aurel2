@@ -8,7 +8,7 @@ import java.io.File
  * Resolves the media folders ([MediaDirs]). Each one is the user's choice, else its default under the base:
  * the folder an older version used when it already holds media (so nothing is left behind), else AurelMedia.
  */
-class MediaFolders(private val ctx: Context, private val cfg: Config, private val apps: Apps, private val alpine: Alpine) {
+class MediaFolders(private val ctx: Context, private val cfg: Config, private val alpine: Alpine) {
     enum class Kind(val key: String, val sub: String) {
         DL_MOVIES("dl_movies", "Downloads/Movies"), DL_SHOWS("dl_shows", "Downloads/Shows"),
         MOVIES("movies", "Movies"), SHOWS("shows", "Shows"),
@@ -16,8 +16,7 @@ class MediaFolders(private val ctx: Context, private val cfg: Config, private va
 
     /** A folder from before AurelMedia that already holds media, or null for a fresh install. */
     private fun legacy(): File? {
-        val app = apps.catalog.firstOrNull { it.storageKey == "Media" }
-        app?.let { cfg.storageDir(it) }?.let { return File(it) }
+        cfg.oldMediaFolder?.let { return File(it) }
         val inside = File(alpine.root, "media")
         return inside.takeIf { r -> listOf("Movies", "Shows", "Downloads").any { File(r, it).list()?.isNotEmpty() == true } }
     }

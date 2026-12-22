@@ -96,6 +96,9 @@ abstract class Tracker(
         }
     }
 
+    /** Looks at what is due at the next tick. */
+    fun wake() { kick = true }
+
     private fun pass(now: Long) {
         lastPass = now; kick = false
         val due = titles().filter { it.optBoolean("monitored", true) && now - it.optLong("checkedAt") >= checkDelay(it, now) }.map { it.getString("id") }
@@ -251,7 +254,7 @@ abstract class Tracker(
 
     open fun route(r: Request, seg: List<String>): Response {
         val get = r.method == "GET"; val post = r.method == "POST"
-        fun answer(id: String, ok: Boolean) = if (ok) Response.json(itemJson(id)) else Response.error(404, "Not monitored")
+        fun answer(id: String, ok: Boolean) = if (ok) Response.json(itemJson(id)) else throw Told(R.string.series_st_unmonitored)
         return when {
             get && seg == listOf("list") -> Response.json(listJson().withLists())
             get && seg == listOf("item") -> Response.json(itemJson(r.query["id"].orEmpty()))
@@ -261,7 +264,7 @@ abstract class Tracker(
                 Response.json(itemJson(id))
             }
             post && seg == listOf("set") -> r.json().let { b -> answer(b.optString("id"), set(b.optString("id"), b)) }
-            post && seg == listOf("remove") -> if (remove(r.json().optString("id"))) Response.ok() else Response.error(404, "Not monitored")
+            post && seg == listOf("remove") -> if (remove(r.json().optString("id"))) Response.ok() else throw Told(R.string.series_st_unmonitored)
             post && seg == listOf("search") -> Response.json(JSONObject().put("queued", searchNow(r.json()).also { if (it > 0) kick = true }))
             post && seg == listOf("refresh") -> { refreshAll(); Response.ok() }
             get && seg == listOf("calendar") -> Response.json(calendarJson(r.query["back"]?.toIntOrNull()?.coerceIn(0, 60) ?: 7, r.query["ahead"]?.toIntOrNull()?.coerceIn(1, 370) ?: 30))

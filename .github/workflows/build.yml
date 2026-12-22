@@ -106,6 +106,10 @@ jobs:
         run: |
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then kind="--latest"; flag="--prerelease=false"; else kind="--prerelease"; flag="--prerelease"; fi
           if gh release view "$TAG" > /dev/null 2>&1; then
+            # A branch that forgot to raise the version must not replace the files of a stable release.
+            if [ "$GITHUB_REF" != "refs/heads/main" ] && [ "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = "false" ]; then
+              echo "::error::$TAG is a stable release. Raise versionCode and versionName first."; exit 1
+            fi
             gh release upload "$TAG" out/* --clobber
             gh release edit "$TAG" --notes-file RELEASE_NOTES.md "$flag"
           else

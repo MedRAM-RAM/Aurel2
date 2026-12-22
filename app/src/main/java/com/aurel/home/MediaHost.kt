@@ -27,8 +27,6 @@ class MediaHost(private val ctx: Context) {
         engine.stop()
     }
 
-    val addonRunning get() = libraryAddon.running
-
     /** Null when it started; otherwise why not (usually the port is taken). */
     fun startLibraryAddon(): String? = try {
         libraryAddon.start(); null
@@ -60,7 +58,7 @@ class MediaHost(private val ctx: Context) {
         fun call(ctx: Context, method: String, path: String, query: Map<String, String> = emptyMap(), body: JSONObject? = null): JSONObject {
             val engine = engine(ctx)
             val bytes = (body ?: JSONObject()).toString().toByteArray()
-            val r = Request(method, "/api/$path", query, emptyMap(), ByteArrayInputStream(bytes), bytes.size.toLong(), "127.0.0.1")
+            val r = Request(method, "/api/$path", query, emptyMap(), ByteArrayInputStream(bytes), bytes.size.toLong())
             val out = engine.handle(r, path.split('/').filter { it.isNotEmpty() })
             val json = runCatching { JSONObject(String(out.body)) }.getOrElse { JSONObject() }
             if (out.status >= 400) throw MediaEngine.ApiError(out.status, json.optString("error", "failed"))

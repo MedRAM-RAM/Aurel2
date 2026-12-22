@@ -37,6 +37,8 @@ class Stremio(private val paths: Paths) {
     @Synchronized private fun save(list: List<Addon>) = store.save(JSONObject().put(JsonFile.ITEMS,
         JSONArray(list.map { JSONObject().put("url", it.url).put("manifest", it.raw).put("enabled", it.enabled) })))
 
+    fun hasStreams(): Boolean = active().any { "sources" in it.manifest.kinds }
+
     /** How each addon has been answering, for the addons screen. */
     fun healthJson(url: String): JSONObject = pool.health(url).let { h ->
         JSONObject().put("ms", h.ms).put("fails", h.fails).put("error", h.error ?: JSONObject.NULL).put("resting", !pool.rested(url))
@@ -62,7 +64,7 @@ class Stremio(private val paths: Paths) {
 
     /** Fetches the manifest and adds the addon, or refreshes it if it is already there. */
     fun install(input: String): Addon {
-        val url = StremioCore.normalizeUrl(input) ?: throw IllegalArgumentException("Paste the addon's manifest link (https://…/manifest.json)")
+        val url = StremioCore.normalizeUrl(input) ?: throw Told(R.string.err_addon_link)
         val raw = getJson("$url/manifest.json")
         val manifest = StremioCore.parseManifest(raw)
         synchronized(this) {
@@ -131,7 +133,7 @@ class Stremio(private val paths: Paths) {
 
     /** One page (about 100 titles) of a catalog, from [skip]. */
     fun browse(addonUrl: String, type: String, id: String, skip: Int, genre: String?): List<StremioCore.MetaPreview> {
-        val a = active().firstOrNull { it.url == addonUrl } ?: throw IllegalArgumentException("That addon is off")
+        val a = active().firstOrNull { it.url == addonUrl } ?: throw Told(R.string.err_addon_off)
         val extra = linkedMapOf<String, String>()
         if (!genre.isNullOrEmpty()) extra["genre"] = genre
         if (skip > 0) extra["skip"] = skip.toString()
@@ -212,6 +214,8 @@ class Stremio(private val paths: Paths) {
 
         /** Shared by every engine of the process, so a screen and the server know the same answers. */
         private val pool = AddonPool()
+
+        fun forgive() = pool.forgive()
 
         val DEFAULTS = listOf("https://v3-cinemeta.strem.io", "https://opensubtitles-v3.strem.io")
 

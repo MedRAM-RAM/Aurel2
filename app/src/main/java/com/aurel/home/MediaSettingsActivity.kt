@@ -160,7 +160,7 @@ class MediaSettingsActivity : MobileActivity() {
 
     // A folder picked before file access was granted, applied once it is.
     private var pendingFolder: Pair<MediaFolders.Kind, File>? = null
-    private val folders by lazy { val p = Paths(this); MediaFolders(this, cfg, Apps(this, p), Alpine(this, p)) }
+    private val folders by lazy { MediaFolders(this, cfg, Alpine(this, Paths(this))) }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         if (requestCode == Storage.REQUEST_CODE) applyPendingFolder()

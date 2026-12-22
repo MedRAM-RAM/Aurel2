@@ -26,13 +26,7 @@
       "DOTNET_gcServer": "0",
       "DOTNET_GCHeapHardLimitPercent": "0x32"
     },
-    "storage": {
-      "path": "/media",
-      "label": "Media library",
-      "shared": "Media"
-    },
     "update": {
-      "kind": "apk",
       "packages": [
         "jellyfin",
         "jellyfin-web",
@@ -60,17 +54,10 @@
       "--confirm-legal-notice"
     ],
     "env": {},
-    "storage": {
-      "path": "/media",
-      "label": "Media library",
-      "shared": "Media"
-    },
     "notice": {
-      "pattern": "temporary password is provided for this session: (\\S+)",
-      "text": "Web UI login: admin / $1 (temporary; set your own under Tools → Options → Web UI)"
+      "pattern": "temporary password is provided for this session: (\\S+)"
     },
     "update": {
-      "kind": "apk",
       "packages": [
         "qbittorrent-nox"
       ]
@@ -91,17 +78,7 @@
       "/usr/local/bin/aurel-aria2"
     ],
     "env": {},
-    "storage": {
-      "path": "/media",
-      "label": "Media library",
-      "shared": "Media"
-    },
-    "notice": {
-      "pattern": "RPC secret: (\\S+)",
-      "text": "RPC on this phone only, port 6800, path /jsonrpc, secret $1 (Aurel's Discover page is connected for you)"
-    },
     "update": {
-      "kind": "apk",
       "packages": [
         "aria2"
       ]

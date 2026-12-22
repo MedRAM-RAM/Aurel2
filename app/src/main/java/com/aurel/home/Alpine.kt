@@ -191,9 +191,6 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
         return meminfoText(m.totalMem, m.availMem)
     }
 
-    /** Deletes a host directory tree without following symlinks. */
-    fun removeGuestHost(dir: File) = removeTree(dir)
-
     /** DNS servers change with the network. */
     fun writeNetwork() {
         val etc = File(root, "etc").also { it.mkdirs() }

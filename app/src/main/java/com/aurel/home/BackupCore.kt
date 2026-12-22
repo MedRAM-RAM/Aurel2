@@ -43,9 +43,9 @@ object BackupCore {
     private fun fits(type: Char, v: Any) = when (type) { 'b' -> v is Boolean; 'i' -> v is Int || v is Long; else -> v is String }
 
     fun parse(text: String): Restored {
-        val o = try { JSONObject(text) } catch (e: Exception) { throw IllegalArgumentException("This is not an Aurel backup.") }
-        require(o.optString("app") == "aurel") { "This is not an Aurel backup." }
-        require(o.optInt("format") in 1..FORMAT) { "This backup is from a newer Aurel." }
+        val o = try { JSONObject(text) } catch (e: Exception) { throw Told(R.string.err_not_backup) }
+        if (o.optString("app") != "aurel") throw Told(R.string.err_not_backup)
+        if (o.optInt("format") !in 1..FORMAT) throw Told(R.string.err_new_backup)
         val p = o.optJSONObject("prefs") ?: JSONObject()
         val out = LinkedHashMap<String, Any>()
         for ((k, type) in KEYS) {

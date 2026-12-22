@@ -21,7 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
  * call it from a background thread. aria2 is polled with one batched RPC call, qBittorrent with two.
  */
 class DownloadHub(private val apps: Apps, private val alpine: Alpine, private val cfg: Config, private val hostPath: (String) -> File,
-                  /** Told the client and key of a download the user takes off the list. */ private val removed: (String, String) -> Unit = { _, _ -> }) {
+                  /** Told the client and key of a download the user takes off the list. */ private val removed: (String, String) -> Unit,
+                  private val say: (Throwable) -> String) {
     data class ClientInfo(val id: String, val name: String, val installed: Boolean, val running: Boolean)
     data class Snapshot(val items: List<Item>, val down: Long, val up: Long, val clients: List<ClientInfo>)
     data class FileEntry(val index: Int, val path: String, val size: Long, val done: Long, val selected: Boolean)
@@ -213,16 +214,16 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
             try {
                 val torrent = DownloadsCore.isTorrentLike(l.type)
                 if (torrent) {
-                    val client = torrentClient() ?: throw IOException("Install aria2 or qBittorrent first")
+                    val client = torrentClient() ?: throw Told(R.string.err_no_client)
                     if (client == "aria2") aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, true, DownloadsCore.displayName(l.link)))
                     else qbitAdd(l.link, o)
                 } else {
-                    if (!installed("aria2")) throw IOException("Direct downloads need aria2: install it first")
+                    if (!installed("aria2")) throw Told(R.string.err_direct_needs_aria2)
                     aria.call("aria2.addUri", JSONArray().put(l.link), ariaOptions(o, single, false, o.out.ifBlank { DownloadsCore.displayName(l.link) }))
                 }
                 added++
             } catch (e: Exception) {
-                failed += "${DownloadsCore.displayName(l.link).take(60)}: ${e.message ?: e.javaClass.simpleName}"
+                failed += "${DownloadsCore.displayName(l.link).take(60)}: ${say(e)}"
             }
         }
         return AddResult(added, failed)
@@ -233,15 +234,15 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         val lower = name.lowercase()
         return try {
             if (lower.endsWith(".torrent")) {
-                val client = torrentClient() ?: throw IOException("Install aria2 or qBittorrent first")
+                val client = torrentClient() ?: throw Told(R.string.err_no_client)
                 if (client == "aria2") aria.call("aria2.addTorrent", Base64.encodeToString(bytes, Base64.NO_WRAP), JSONArray(), ariaOptions(o, false, true, name.removeSuffix(".torrent")))
                 else qbitUpload(name, bytes, o)
             } else if (lower.endsWith(".metalink") || lower.endsWith(".meta4")) {
-                if (!installed("aria2")) throw IOException("Direct downloads need aria2: install it first")
+                if (!installed("aria2")) throw Told(R.string.err_direct_needs_aria2)
                 aria.call("aria2.addMetalink", Base64.encodeToString(bytes, Base64.NO_WRAP), ariaOptions(o, false, false, name))
-            } else throw IOException("Not a .torrent or .metalink file")
+            } else throw Told(R.string.dl_bad_file)
             AddResult(1, emptyList())
-        } catch (e: Exception) { AddResult(0, listOf("$name: ${e.message ?: e.javaClass.simpleName}")) }
+        } catch (e: Exception) { AddResult(0, listOf("$name: ${say(e)}")) }
     }
 
     private fun qbitAdd(link: String, o: AddOptions) {
@@ -306,7 +307,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         val hash = if (i.kind == Kind.TORRENT) (aria.call("aria2.tellStatus", i.key, JSONArray(listOf("infoHash"))) as? JSONObject)?.optString("infoHash").orEmpty() else ""
         val link = if (i.kind == Kind.TORRENT) hash.takeIf { it.isNotEmpty() }?.let { "magnet:?xt=urn:btih:$it" }
             else (aria.call("aria2.getFiles", i.key) as? JSONArray)?.optJSONObject(0)?.objects("uris")?.map { it.optString("uri") }?.firstOrNull { it.isNotEmpty() }
-        if (link == null) throw IOException("The address is no longer known: add it again")
+        if (link == null) throw Told(R.string.err_link_unknown)
         // aria2 refuses a torrent it still has a record of.
         drop(i, false)
         if (i.kind == Kind.TORRENT) options.put("bt-tracker", TrackersCore.ariaList()).put("check-integrity", "true") else options.put("continue", "true")
@@ -373,7 +374,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
 
     /** Downloads only the files in [indices] (0-based). */
     fun selectFiles(i: Item, indices: Set<Int>, count: Int) {
-        if (indices.isEmpty()) throw IOException("Pick at least one file")
+        if (indices.isEmpty()) throw Told(R.string.err_pick_file)
         if (i.client == "aria2") {
             val wasActive = i.state == State.ACTIVE || i.state == State.WAITING
             if (wasActive) runCatching { aria.call("aria2.forcePause", i.key) }

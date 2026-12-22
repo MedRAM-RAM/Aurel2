@@ -99,15 +99,8 @@ class MobileUi(val activity: Activity) {
     val dark get() = p.dark
     private val density = activity.resources.displayMetrics.density
 
-    /** Extra room for text in controls and sheets at accessibility font sizes. */
-    val largeFont = activity.resources.configuration.fontScale >= 1.3f
-
     /** Lists and cards on the page background. */
     val containerColor get() = if (p.dark) p.surfaceContainer else p.surfaceLowest
-
-    // Short names used by the control-panel wrapper.
-    val background get() = p.background
-    val muted get() = p.onSurfaceVariant
 
     fun dp(value: Int) = (value * density).toInt()
     fun dpf(value: Float) = value * density
@@ -505,7 +498,7 @@ class MobileUi(val activity: Activity) {
         return ListRow(v, t, s, valueText, end)
     }
 
-    inner class SwitchRow(val row: ListRow, val toggle: M3Switch, private var changed: (Boolean) -> Unit) {
+    inner class SwitchRow(val row: ListRow, val toggle: M3Switch, private val changed: (Boolean) -> Unit) {
         val view get() = row.view
         var checked: Boolean
             get() = toggle.checked
@@ -514,7 +507,6 @@ class MobileUi(val activity: Activity) {
             toggle.setChecked(on, animate); view.setTag(R.id.checked_state, on)
         }
         fun setEnabled(on: Boolean) { row.setEnabled(on); toggle.isEnabled = on; toggle.invalidate() }
-        fun onChange(block: (Boolean) -> Unit) { changed = block }
         internal fun flip() {
             val on = !toggle.checked
             set(on)
@@ -782,29 +774,6 @@ class MobileUi(val activity: Activity) {
         v.addView(value, lp(top = Space.XS)); v.addView(caption)
         return GaugeTile(v, gauge, badge, value, caption, label)
     }
-
-    /** A compact action tile: icon on a tonal square, title, subtitle and an optional badge. */
-    fun actionTile(icon: Icon, title: String, subtitle: String, badge: String? = null, tone: Tone = Tone.Primary, action: (() -> Unit)?): LinearLayout =
-        column().apply {
-            val bg = shape(containerColor, Shape.XL - 8)
-            background = if (action != null) ripple(bg, shape(Color.WHITE, Shape.XL - 8)) else bg
-            setPadding(dp(Space.MD), dp(Space.MD), dp(Space.MD), dp(Space.MD))
-            val top = row().apply { gravity = Gravity.TOP }
-            top.addView(iconBadge(icon, containerOf(tone), onContainerOf(tone), 32, Shape.MD))
-            top.addView(View(activity), lp(0, 1, 1f))
-            if (badge != null) top.addView(pill(badge, Tone.Neutral).view)
-            addView(top)
-            addView(text(title, TypeStyle.TitleSmall), lp(top = Space.SM))
-            addView(text(subtitle, TypeStyle.BodySmall, p.onSurfaceVariant), lp(top = 2))
-            contentDescription = listOfNotNull(title, subtitle, badge).joinToString(", ")
-            if (action != null) {
-                isClickable = true; isFocusable = true; role(this, "android.widget.Button")
-                pressScale(this)
-                setOnClickListener { action() }
-            } else {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; isFocusable = true
-            }
-        }
 
     // --- text fields --------------------------------------------------------------------------
 
@@ -1207,6 +1176,13 @@ open class MobileActivity : Activity() {
     override fun onDestroy() {
         if (::design.isInitialized) design.dismissSheets()
         super.onDestroy()
+    }
+
+    /** What to tell the user about an error. */
+    protected fun Throwable.text(): String = when (this) {
+        is Told -> getString(text, *args)
+        is java.net.UnknownHostException -> getString(R.string.err_offline)
+        else -> message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
     }
 
     /** onResume, once the app is unlocked. */

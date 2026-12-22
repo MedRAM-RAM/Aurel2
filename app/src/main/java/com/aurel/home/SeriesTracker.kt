@@ -175,9 +175,9 @@ class SeriesTracker(engine: MediaEngine, cfg: Config, stremio: Stremio, organize
     /** Starts monitoring [id]: its episodes are read at once, and [monitor] ([SeriesCore.Monitor]) decides which ones are wanted. */
     override fun add(id: String, name: String, year: Int?, poster: String?, monitor: String, silent: Boolean) {
         val mode = SeriesCore.Monitor.of(monitor)
-        require(OrganizerCore.IMDB.matches(id)) { "Only titles with an IMDb id can be monitored" }
+        if (!OrganizerCore.IMDB.matches(id)) throw Told(R.string.err_no_imdb)
         val now = System.currentTimeMillis()
-        val meta = stremio.meta("series", id, fresh = true) ?: throw IllegalArgumentException("No addon knows this show")
+        val meta = stremio.meta("series", id, fresh = true) ?: throw Told(R.string.err_no_meta)
         edit { root ->
             if (root.find(id) != null) return@edit
             root.titleList().put(JSONObject().put("id", id).put("name", meta.name.ifEmpty { name }).put("year", meta.year ?: year ?: 0)
@@ -328,7 +328,7 @@ class SeriesTracker(engine: MediaEngine, cfg: Config, stremio: Stremio, organize
     override fun route(r: Request, seg: List<String>): Response {
         if (r.method == "POST" && seg == listOf("monitor")) return r.json().let { b ->
             val id = b.optString("id")
-            if (monitor(id, intOrNull(b, "season"), intOrNull(b, "episode"), b.optBoolean("on"))) Response.json(itemJson(id)) else Response.error(404, "Not monitored")
+            if (monitor(id, intOrNull(b, "season"), intOrNull(b, "episode"), b.optBoolean("on"))) Response.json(itemJson(id)) else throw Told(R.string.series_st_unmonitored)
         }
         return super.route(r, seg)
     }

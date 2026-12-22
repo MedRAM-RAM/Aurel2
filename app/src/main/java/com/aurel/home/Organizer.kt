@@ -355,12 +355,12 @@ class Organizer(
     fun resolve(id: String, identity: Identity, replace: Boolean, beforeMove: (File) -> Unit): Resolved = synchronized(lock) {
         val state = store.copy()
         val review = state.array("review")
-        val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: throw IllegalArgumentException("That file is no longer waiting")
+        val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: throw Told(R.string.err_not_waiting)
         val entry = review.getJSONObject(idx)
         val dirs = mediaDirs()
         val path = entry.getString("path")
         val f = if (path.startsWith("/")) File(path) else File(dirs.downloads, path)
-        if (!f.isFile) { review.remove(idx); store.save(state); throw IllegalArgumentException("The file is gone") }
+        if (!f.isFile) { review.remove(idx); store.save(state); throw Told(R.string.err_file_gone) }
         val qualities = state.child("quality")
         // Relative to the folder above the file's own, so the planner still sees the torrent folder's name.
         val above = f.parentFile!!.parentFile ?: f.parentFile!!

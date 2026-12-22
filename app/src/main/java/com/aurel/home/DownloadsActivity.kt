@@ -140,11 +140,16 @@ class DownloadsActivity : MobileActivity() {
 
     private fun drawNotes() {
         val engines = clients.filter { it.installed }
-        val signature = clients.joinToString { "${it.id}${it.installed}${it.running}" } + loaded
+        val signature = clients.joinToString { "${it.id}${it.installed}${it.running}" } + loaded + MediaHost.instance?.engine?.holdReason
         if (notes.tag == signature) return
         notes.tag = signature
         notes.removeAllViews()
         if (!loaded) return
+        MediaHost.instance?.engine?.holdReason?.let { why ->
+            notes.addView(design.banner(Tone.Warning, Icon.Pause, getString(holdText(why)), null, getString(R.string.nav_settings)) {
+                startActivity(MediaSettingsActivity.intent(this, MediaSettingsActivity.DOWNLOADS))
+            }.view, design.lp(top = Space.XS))
+        }
         for (c in engines.filter { !it.running }) {
             notes.addView(design.banner(Tone.Warning, Icon.Plug, getString(R.string.dl_engine_down, c.name)).view, design.lp(top = Space.XS))
         }
