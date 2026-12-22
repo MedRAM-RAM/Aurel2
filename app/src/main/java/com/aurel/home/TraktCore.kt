@@ -11,7 +11,6 @@ object TraktCore {
     const val REDIRECT = "aurel://trakt"
     const val REDIRECT_OOB = "urn:ietf:wg:oauth:2.0:oob"
     const val DOWNLOAD_LIST = "Download"
-    const val MAX_TRIES = 12
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private val b64 = Base64.getUrlEncoder().withoutPadding()
@@ -48,8 +47,6 @@ object TraktCore {
 
     const val PAGE = 20
 
-    fun poster(imdb: String) = "https://images.metahub.space/poster/medium/$imdb/img"
-
     /** Titles with an IMDb id from a Trakt array of bare titles or of {movie: …} / {show: …} wrappers. */
     fun titles(arr: JSONArray?, defaultType: String): List<StremioCore.MetaPreview> {
         if (arr == null) return emptyList()
@@ -64,20 +61,12 @@ object TraktCore {
             }
             val imdb = o.optJSONObject("ids")?.optString("imdb", "").orEmpty()
             if (!OrganizerCore.IMDB.matches(imdb) || o.optString("title").isEmpty()) continue
-            out += StremioCore.MetaPreview(imdb, type, o.optString("title"), o.optInt("year", 0).takeIf { it > 0 }, poster(imdb), null)
+            out += StremioCore.MetaPreview(imdb, type, o.optString("title"), o.optInt("year", 0).takeIf { it > 0 }, LibraryIndex.poster(imdb), null)
         }
         return out.distinctBy { it.id }
     }
 
     // --- the Download list ------------------------------------------------------------------------
-
-    /** Titles of the Download list to start now: not handled yet, and tried fewer than [MAX_TRIES] times. */
-    fun due(list: List<StremioCore.MetaPreview>, handled: Set<String>, tries: Map<String, Int>): List<StremioCore.MetaPreview> =
-        list.filter { it.id !in handled && (tries[it.id] ?: 0) < MAX_TRIES }
-
-    fun mapFromJson(text: String?): Map<String, Int> = runCatching {
-        val o = JSONObject(text ?: "{}"); o.keys().asSequence().associateWith { o.optInt(it) }
-    }.getOrDefault(emptyMap())
 
     fun setFromJson(text: String?): Set<String> = runCatching {
         val a = JSONArray(text ?: "[]"); (0 until a.length()).map { a.getString(it) }.toSet()

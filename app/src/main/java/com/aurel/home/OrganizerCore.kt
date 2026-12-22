@@ -231,6 +231,17 @@ object OrganizerCore {
     /** "ara" from "ar", "Arabic" or "ara"; null if unknown. */
     fun languageCode(s: String): String? = LANG_OF[s.lowercase(Locale.ROOT).trim()]
 
+    /** The extension for downloaded subtitles, from their first bytes; null when it is something else (a web page, an archive). */
+    fun subtitleFormat(bytes: ByteArray): String? {
+        val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+        return when {
+            head.startsWith("WEBVTT") -> "vtt"
+            head.startsWith("[Script Info]", ignoreCase = true) -> "ass"
+            "-->" in head.replace("\u0000", "") -> "srt"
+            else -> null
+        }
+    }
+
     data class SubInfo(val lang: String?, val forced: Boolean, val sdh: Boolean)
 
     /** Language and flags of a subtitle from the part of its name after the video's ("…en.forced.srt", "2_English.srt"). */

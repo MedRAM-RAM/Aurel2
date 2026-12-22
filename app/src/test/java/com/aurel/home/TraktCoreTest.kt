@@ -38,11 +38,7 @@ class TraktCoreTest {
         assertNull(TraktCore.shelfPath("trending", "both", 0))
     }
 
-    @Test fun downloadListGivesUpAfterTwelveTries() {
-        fun m(id: String) = StremioCore.MetaPreview(id, "movie", id, null, null, null)
-        val due = TraktCore.due(listOf(m("tt1"), m("tt2"), m("tt3")), setOf("tt1"), mapOf("tt2" to 12, "tt3" to 11))
-        assertEquals(listOf("tt3"), due.map { it.id })
-        assertEquals(mapOf("tt1" to 2), TraktCore.mapFromJson("""{"tt1":2}"""))
+    @Test fun handledListReadsBackOrStartsEmpty() {
         assertEquals(setOf("a"), TraktCore.setFromJson("""["a"]"""))
         assertTrue(TraktCore.setFromJson("{").isEmpty())
     }

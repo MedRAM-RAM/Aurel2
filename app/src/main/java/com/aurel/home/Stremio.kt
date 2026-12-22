@@ -7,13 +7,12 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * The Stremio addons the user installed: Cinemeta finds titles and episodes, stream addons find
  * torrents for them, subtitle addons find subtitles. Kept in addons.json, in the order the user set.
- * Every request is made on the user's behalf (a search, a download, an import): nothing is polled.
+ * Requests go through one [AddonPool]: in parallel, never the same one twice at a time, with answers kept
+ * for a while and an addon that keeps failing left alone.
  */
 class Stremio(private val paths: Paths) {
     data class Addon(val url: String, val manifest: StremioCore.Manifest, val raw: JSONObject, val enabled: Boolean) {
@@ -21,25 +20,34 @@ class Stremio(private val paths: Paths) {
             .put("version", manifest.version).put("description", manifest.description).put("logo", manifest.logo ?: JSONObject.NULL)
             .put("types", JSONArray(manifest.types)).put("resources", JSONArray(manifest.summary())).put("enabled", enabled)
             .put("kinds", JSONArray(manifest.kinds)).put("catalogs", JSONArray(manifest.catalogs.map { it.name }.distinct()))
+            .put("configure", if (manifest.configurable) "$url/configure" else JSONObject.NULL)
     }
 
-    private val file = File(paths.root, "addons.json")
-    private val pool = Executors.newFixedThreadPool(6)
+    private val store = JsonFile.of(File(paths.root, "addons.json"))
+    @Volatile private var parsed: Pair<JSONObject, List<Addon>>? = null
 
-    @Synchronized fun list(): List<Addon> {
-        if (!file.isFile) return emptyList()
-        val arr = runCatching { JSONArray(file.readText()) }.getOrElse { return emptyList() }
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+    fun list(): List<Addon> {
+        val state = store.peek()
+        parsed?.takeIf { it.first === state }?.let { return it.second }
+        return state.objects(JsonFile.ITEMS).mapNotNull { o ->
             runCatching { Addon(o.getString("url"), StremioCore.parseManifest(o.getJSONObject("manifest")), o.getJSONObject("manifest"), o.optBoolean("enabled", true)) }.getOrNull()
-        }
+        }.also { parsed = state to it }
     }
 
-    @Synchronized private fun save(list: List<Addon>) {
-        val arr = JSONArray(list.map { JSONObject().put("url", it.url).put("manifest", it.raw).put("enabled", it.enabled) })
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) { file.delete(); check(tmp.renameTo(file)) { "Could not save the addon list" } }
+    @Synchronized private fun save(list: List<Addon>) = store.save(JSONObject().put(JsonFile.ITEMS,
+        JSONArray(list.map { JSONObject().put("url", it.url).put("manifest", it.raw).put("enabled", it.enabled) })))
+
+    /** How each addon has been answering, for the addons screen. */
+    fun healthJson(url: String): JSONObject = pool.health(url).let { h ->
+        JSONObject().put("ms", h.ms).put("fails", h.fails).put("error", h.error ?: JSONObject.NULL).put("resting", !pool.rested(url))
+    }
+
+    /** Reads every addon's manifest again, for new catalogs and changed addresses; one that can't be read stays as it is. */
+    fun refreshManifests() {
+        val fresh = list().mapNotNull { a -> runCatching { getJson("${a.url}/manifest.json").let { Triple(a.url, StremioCore.parseManifest(it), it) } }.getOrNull() }
+        synchronized(this) {
+            save(list().map { a -> fresh.firstOrNull { it.first == a.url }?.let { (_, m, raw) -> a.copy(manifest = m, raw = raw) } ?: a })
+        }
     }
 
     /** True once the defaults were offered, so an addon the user removes stays removed. */
@@ -84,15 +92,33 @@ class Stremio(private val paths: Paths) {
 
     private fun active() = list().filter { it.enabled }
 
-    /** Searches every catalog that takes a search, movies and series, in parallel. */
+    /** One resource of [a]; [keepMs] is how long the answer is good when the addon does not say. 404 means "nothing for this title". */
+    private fun <T : Any> ask(a: Addon, resource: String, type: String, id: String, extra: Map<String, String> = emptyMap(), keepMs: Long, timeoutMs: Int = 12_000,
+                              fresh: Boolean = false, read: (JSONObject) -> T): T =
+        StremioCore.resourceUrl(a.url, resource, type, id, extra).let { url ->
+            pool.answer(url, fresh) {
+                val o = pool.ask(a.url) { try { getJson(url, timeoutMs, cache = !fresh && (resource == "catalog" || resource == "meta")) } catch (e: HttpError) { if (e.code == 404) JSONObject() else throw e } }
+                val said = o.optLong("cacheMaxAge", -1) * 1000
+                val value = read(o)
+                // Nothing found is asked again soon; an addon's own figure counts within reason.
+                value to if (value is Collection<*> && value.isEmpty()) minOf(keepMs, 60_000L) else if (said >= 0) said.coerceIn(minOf(keepMs, 60_000L), 6 * 3_600_000L) else keepMs
+            }
+        }
+
+    /** The addons to ask: with [background] without those that keep failing, unless that leaves none. */
+    private fun answering(list: List<Addon>, background: Boolean) = if (!background) list else list.filter { pool.rested(it.url) }
+
+    /** Searches every catalog that takes a search, movies and series, in parallel. Throws when none could be reached. */
     fun search(query: String, type: String?): List<StremioCore.MetaPreview> {
         val jobs = active().flatMap { a ->
             a.manifest.searchCatalogs.filter { type == null || it.type == type }.filter { it.type == "movie" || it.type == "series" }
-                .map { c -> Callable { StremioCore.parseMetas(getJson(StremioCore.resourceUrl(a.url, "catalog", c.type, c.id, mapOf("search" to query)))).map { it.copy(type = it.type.ifEmpty { c.type }) } } }
+                .map { c -> Callable { ask(a, "catalog", c.type, c.id, mapOf("search" to query), keepMs = 10 * 60_000) { StremioCore.parseMetas(it) }.map { it.copy(type = it.type.ifEmpty { c.type }) } } }
         }
-        val results = gather(jobs, 12)
+        // A slow addon does not hold up the others: after four seconds what is there is shown.
+        val results = pool.all(jobs, 12_000, softMs = 4_000) { r -> r.sumOf { it.size } >= 10 }
+        if (results.isNotEmpty() && results.all { it.isFailure }) results.first().getOrThrow()
         // Several addons often return the same titles: keep the first (the user's order).
-        return results.flatten().distinctBy { it.type + ":" + it.id }.take(60)
+        return results.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.type + ":" + it.id }.take(60)
     }
 
     data class CatalogRef(val addon: String, val url: String, val catalog: StremioCore.Catalog) {
@@ -105,59 +131,60 @@ class Stremio(private val paths: Paths) {
 
     /** One page (about 100 titles) of a catalog, from [skip]. */
     fun browse(addonUrl: String, type: String, id: String, skip: Int, genre: String?): List<StremioCore.MetaPreview> {
-        require(active().any { it.url == addonUrl }) { "That addon is off" }
+        val a = active().firstOrNull { it.url == addonUrl } ?: throw IllegalArgumentException("That addon is off")
         val extra = linkedMapOf<String, String>()
         if (!genre.isNullOrEmpty()) extra["genre"] = genre
         if (skip > 0) extra["skip"] = skip.toString()
-        return StremioCore.parseMetas(getJson(StremioCore.resourceUrl(addonUrl, "catalog", type, id, extra))).map { it.copy(type = it.type.ifEmpty { type }) }
+        return ask(a, "catalog", type, id, extra, keepMs = 30 * 60_000) { StremioCore.parseMetas(it) }.map { it.copy(type = it.type.ifEmpty { type }) }
     }
 
-    /** A title's details; [fresh] skips the 30-minute cache (the series tracker reads episode lists that way). */
+    /** The last details of each title, however old: shown when no addon can be reached. */
+    private val lastMeta = object : LinkedHashMap<String, StremioCore.Meta>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StremioCore.Meta>?) = size > 200
+    }
+
+    /** A title's details from the first addon that has them; [fresh] skips the kept ones (the trackers read episode lists that way). */
     fun meta(type: String, id: String, fresh: Boolean = false): StremioCore.Meta? {
-        if (!fresh) cachedMeta(type, id)?.let { return it }
-        for (a in active().filter { it.manifest.supports("meta", type, id) }) {
-            val m = runCatching { StremioCore.parseMeta(getJson(StremioCore.resourceUrl(a.url, "meta", type, id))) }.getOrNull() ?: continue
-            synchronized(metaCache) { metaCache["$type:$id"] = System.currentTimeMillis() to m; if (metaCache.size > 200) metaCache.clear() }
+        var error: Throwable? = null
+        for (a in active().filter { it.manifest.supports("meta", type, id) }.sortedBy { !pool.rested(it.url) }) {
+            val m = runCatching { ask(a, "meta", type, id, keepMs = 30 * 60_000, fresh = fresh) { java.util.Optional.ofNullable(StremioCore.parseMeta(it)) } }
+                .onFailure { error = it }.getOrNull()?.orElse(null) ?: continue
+            synchronized(lastMeta) { lastMeta["$type:$id"] = m }
             return m
         }
+        error?.let { e -> if (fresh) throw e else synchronized(lastMeta) { lastMeta["$type:$id"] }?.let { return it } ?: throw e }
         return null
-    }
-
-    private val metaCache = HashMap<String, Pair<Long, StremioCore.Meta>>()
-    private fun cachedMeta(type: String, id: String) = synchronized(metaCache) {
-        metaCache["$type:$id"]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000 }?.second
     }
 
     data class StreamResult(val streams: List<StremioCore.Stream>, val addons: Int, val failed: List<String>)
 
-    /** Streams from every stream addon that answers for [videoId], in parallel. */
-    fun streams(type: String, videoId: String): StreamResult {
-        val addons = active().filter { it.manifest.supports("stream", type, videoId) }
-        val failed = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val jobs = addons.map { a ->
-            Callable {
-                runCatching { StremioCore.parseStreams(getJson(StremioCore.resourceUrl(a.url, "stream", type, videoId), timeoutMs = 20_000), a.manifest.name) }
-                    .getOrElse { failed.add(a.manifest.name); emptyList() }
-            }
-        }
-        return StreamResult(gather(jobs, 25).flatten(), addons.size, failed.toList())
+    /**
+     * Streams from every stream addon that answers for [videoId], in parallel. A screen gets what is there after
+     * eight seconds; the trackers ([background]) wait for all of them, but skip the ones that keep failing.
+     */
+    fun streams(type: String, videoId: String, background: Boolean = false): StreamResult {
+        val all = active().filter { it.manifest.supports("stream", type, videoId) }
+        val asked = answering(all, background)
+        val results = pool.all(asked.map { a ->
+            Callable { ask(a, "stream", type, videoId, keepMs = 5 * 60_000, timeoutMs = 20_000) { StremioCore.parseStreams(it, a.manifest.name) } }
+        }, 25_000, softMs = if (background) 25_000 else 8_000) { r -> r.sumOf { it.size } > 0 }
+        val failed = all.filter { it !in asked } + asked.filterIndexed { i, _ -> results[i].isFailure }
+        return StreamResult(results.flatMap { it.getOrDefault(emptyList()) }, all.size, failed.map { it.manifest.name })
     }
 
     data class Subtitle(val url: String, val lang: String)
 
+    /** Subtitles from every subtitle addon. Throws when none could be reached. */
     fun subtitles(type: String, videoId: String, extra: Map<String, String>): List<Subtitle> {
-        val jobs = active().filter { it.manifest.supports("subtitles", type, videoId) }.map { a ->
+        val results = pool.all(answering(active().filter { it.manifest.supports("subtitles", type, videoId) }, background = true).map { a ->
             Callable {
-                val o = getJson(StremioCore.resourceUrl(a.url, "subtitles", type, videoId, extra))
-                val arr = o.optJSONArray("subtitles") ?: JSONArray()
-                (0 until arr.length()).mapNotNull { i ->
-                    val s = arr.optJSONObject(i) ?: return@mapNotNull null
-                    val url = s.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return@mapNotNull null
-                    Subtitle(url, s.optString("lang"))
+                ask(a, "subtitles", type, videoId, extra, keepMs = 10 * 60_000) { o ->
+                    o.objects("subtitles").mapNotNull { s -> s.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { Subtitle(it, s.optString("lang")) } }
                 }
             }
-        }
-        return gather(jobs, 15).flatten()
+        }, 15_000)
+        if (results.isNotEmpty() && results.all { it.isFailure }) results.first().getOrThrow()
+        return results.flatMap { it.getOrDefault(emptyList()) }
     }
 
     /** The user's TMDB key, if any: tried before Cinemeta. */
@@ -174,43 +201,45 @@ class Stremio(private val paths: Paths) {
             .firstOrNull { year == null || it.year == null || kotlin.math.abs(it.year - year) <= 1 }
     }
 
-    private fun <T> gather(jobs: List<Callable<T>>, timeoutSec: Long): List<T> {
-        if (jobs.isEmpty()) return emptyList()
-        val futures = jobs.map { pool.submit(it) }
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec)
-        return futures.mapNotNull { f ->
-            runCatching { f.get(maxOf(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS) }.getOrElse { f.cancel(true); null }
-        }
-    }
-
-    fun shutdown() = pool.shutdownNow()
+    class HttpError(val code: Int, host: String) : IOException("$code from $host")
 
     companion object {
+        /** Posters and catalogs stay on the phone between visits, as long as the sites that sent them allow. */
+        fun keepCopies(ctx: android.content.Context) {
+            if (android.net.http.HttpResponseCache.getInstalled() == null)
+                runCatching { android.net.http.HttpResponseCache.install(File(ctx.cacheDir, "http"), 80L shl 20) }
+        }
+
+        /** Shared by every engine of the process, so a screen and the server know the same answers. */
+        private val pool = AddonPool()
+
         val DEFAULTS = listOf("https://v3-cinemeta.strem.io", "https://opensubtitles-v3.strem.io")
-        const val CINEMETA = "https://v3-cinemeta.strem.io"
 
-        fun getJson(url: String, timeoutMs: Int = 12_000): JSONObject = JSONObject(String(get(url, timeoutMs, 4 shl 20), Charsets.UTF_8))
+        fun getJson(url: String, timeoutMs: Int = 12_000, cache: Boolean = false): JSONObject = JSONObject(String(get(url, timeoutMs, 4 shl 20, cache), Charsets.UTF_8))
 
-        /** A GET with a size cap; follows redirects within http(s). */
-        fun get(url: String, timeoutMs: Int = 12_000, max: Int = 4 shl 20): ByteArray {
+        /** A GET with a size cap; follows redirects within http(s). With [cache] the phone's own copy serves for as long as the site allows. */
+        fun get(url: String, timeoutMs: Int = 12_000, max: Int = 4 shl 20, cache: Boolean = false): ByteArray {
             var target = URL(url)
             repeat(5) {
                 require(target.protocol == "https" || target.protocol == "http") { "Only http and https addons are supported" }
                 val c = target.openConnection() as HttpURLConnection
-                c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs; c.instanceFollowRedirects = false
+                c.connectTimeout = minOf(timeoutMs, 10_000); c.readTimeout = timeoutMs; c.instanceFollowRedirects = false; c.useCaches = cache
                 c.setRequestProperty("User-Agent", "Aurel")
                 c.setRequestProperty("Accept", "application/json, */*")
+                // A connection whose answer was read to the end is used again for the next request: closing it would cost a new handshake.
+                var done = false
                 try {
                     val code = c.responseCode
                     if (code in 300..399) { target = URL(target, c.getHeaderField("Location") ?: throw IOException("Bad redirect")); return@repeat }
-                    if (code != 200) throw IOException("$code from ${target.host}")
+                    if (code != 200) throw HttpError(code, target.host)
                     val input = if ("gzip".equals(c.contentEncoding, true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
                     input.use { s ->
                         val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384)
                         while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > max) throw IOException("Answer too large from ${target.host}") }
+                        done = true
                         return out.toByteArray()
                     }
-                } finally { c.disconnect() }
+                } finally { if (!done) c.disconnect() }
             }
             throw IOException("Too many redirects")
         }

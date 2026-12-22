@@ -20,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap
  * SFTP, Metalink, and torrents) and qBittorrent (torrents). Everything here blocks on the network:
  * call it from a background thread. aria2 is polled with one batched RPC call, qBittorrent with two.
  */
-class DownloadHub(private val apps: Apps, private val alpine: Alpine, private val cfg: Config, private val hostPath: (String) -> File) {
+class DownloadHub(private val apps: Apps, private val alpine: Alpine, private val cfg: Config, private val hostPath: (String) -> File,
+                  /** Told the client and key of a download the user takes off the list. */ private val removed: (String, String) -> Unit = { _, _ -> }) {
     data class ClientInfo(val id: String, val name: String, val installed: Boolean, val running: Boolean)
     data class Snapshot(val items: List<Item>, val down: Long, val up: Long, val clients: List<ClientInfo>)
     data class FileEntry(val index: Int, val path: String, val size: Long, val done: Long, val selected: Boolean)
@@ -298,17 +299,24 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
 
     fun recheck(i: Item) { if (i.client == "qbittorrent") TorrentClients.request("$QBT/torrents/recheck", qform("hashes" to i.key)) }
 
-    /** Tries a failed download again from its first address. */
+    /** Tries a failed download again: from its magnet for a torrent, else from its first address. */
     fun retry(i: Item) {
         if (i.client == "qbittorrent") { recheck(i); resume(i); return }
-        val files = aria.call("aria2.getFiles", i.key) as? JSONArray ?: throw IOException("Nothing to retry")
-        val uris = files.optJSONObject(0)?.optJSONArray("uris")
-        val uri = (0 until (uris?.length() ?: 0)).map { uris!!.getJSONObject(it).optString("uri") }.firstOrNull { it.isNotEmpty() } ?: throw IOException("The address is no longer known: add it again")
-        aria.call("aria2.addUri", JSONArray().put(uri), JSONObject().put("dir", i.dir.ifEmpty { DownloadsCore.DEFAULT_DIR }))
-        remove(i, false)
+        val options = JSONObject().put("dir", i.dir.ifEmpty { DownloadsCore.DEFAULT_DIR })
+        val hash = if (i.kind == Kind.TORRENT) (aria.call("aria2.tellStatus", i.key, JSONArray(listOf("infoHash"))) as? JSONObject)?.optString("infoHash").orEmpty() else ""
+        val link = if (i.kind == Kind.TORRENT) hash.takeIf { it.isNotEmpty() }?.let { "magnet:?xt=urn:btih:$it" }
+            else (aria.call("aria2.getFiles", i.key) as? JSONArray)?.optJSONObject(0)?.objects("uris")?.map { it.optString("uri") }?.firstOrNull { it.isNotEmpty() }
+        if (link == null) throw IOException("The address is no longer known: add it again")
+        // aria2 refuses a torrent it still has a record of.
+        drop(i, false)
+        if (i.kind == Kind.TORRENT) options.put("bt-tracker", TrackersCore.ariaList()).put("check-integrity", "true") else options.put("continue", "true")
+        aria.call("aria2.addUri", JSONArray().put(link), options)
     }
 
-    fun remove(i: Item, deleteFiles: Boolean) {
+    /** Takes a download off the list, as the user asked. */
+    fun remove(i: Item, deleteFiles: Boolean) { drop(i, deleteFiles); if (i.state != State.COMPLETE) removed(i.client, i.key) }
+
+    private fun drop(i: Item, deleteFiles: Boolean) {
         if (i.client == "qbittorrent") { TorrentClients.request("$QBT/torrents/delete", qform("hashes" to i.key, "deleteFiles" to deleteFiles.toString())); return }
         val paths = if (deleteFiles) filePaths(i) else emptyList()
         if (i.state == State.COMPLETE || i.state == State.ERROR) runCatching { aria.call("aria2.removeDownloadResult", i.key) }
@@ -341,7 +349,20 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
             Move.UP -> aria.call("aria2.changePosition", i.key, -1, "POS_CUR")
             Move.DOWN -> aria.call("aria2.changePosition", i.key, 1, "POS_CUR")
             Move.BOTTOM -> aria.call("aria2.changePosition", i.key, 0, "POS_END")
-        } else TorrentClients.request("$QBT/torrents/" + when (to) { Move.TOP -> "topPrio"; Move.UP -> "increasePrio"; Move.DOWN -> "decreasePrio"; Move.BOTTOM -> "bottomPrio" }, qform("hashes" to i.key))
+        } else {
+            queueing()
+            TorrentClients.request("$QBT/torrents/" + when (to) { Move.TOP -> "topPrio"; Move.UP -> "increasePrio"; Move.DOWN -> "decreasePrio"; Move.BOTTOM -> "bottomPrio" }, qform("hashes" to i.key))
+        }
+    }
+
+    /** qBittorrent has places in a queue only while its queue is on: it goes on with the first use of it. */
+    private fun queueing(concurrent: Int? = null) {
+        val now = JSONObject(TorrentClients.request("$QBT/app/preferences"))
+        val o = JSONObject()
+        if (!now.optBoolean("queueing_enabled")) o.put("queueing_enabled", true).put("max_active_uploads", 5).put("dont_count_slow_torrents", true)
+        val n = concurrent ?: if (o.length() > 0) 5 else return
+        o.put("max_active_downloads", n).put("max_active_torrents", n + 5)
+        TorrentClients.request("$QBT/app/setPreferences", qform("json" to o.toString()))
     }
 
     /** [bytesPerSecond] 0 removes the limit. */
@@ -379,7 +400,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
 
     /** Takes finished downloads off the list; the files stay. */
     fun clearFinished(items: List<Item>) {
-        for (i in items.filter { it.state == State.COMPLETE || it.state == State.ERROR }) runCatching { remove(i, false) }
+        for (i in items.filter { it.state == State.COMPLETE || it.state == State.ERROR }) runCatching { drop(i, false) }
     }
 
     fun limits(): Limits {
@@ -389,7 +410,8 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
                 o.optString("max-concurrent-downloads").toIntOrNull() ?: 3)
         }
         if (installed("qbittorrent")) runCatching {
-            return Limits(TorrentClients.request("$QBT/transfer/downloadLimit").trim().toLongOrNull() ?: 0, TorrentClients.request("$QBT/transfer/uploadLimit").trim().toLongOrNull() ?: 0, 3)
+            return Limits(TorrentClients.request("$QBT/transfer/downloadLimit").trim().toLongOrNull() ?: 0, TorrentClients.request("$QBT/transfer/uploadLimit").trim().toLongOrNull() ?: 0,
+                JSONObject(TorrentClients.request("$QBT/app/preferences")).let { if (it.optBoolean("queueing_enabled")) it.optInt("max_active_downloads", 5) else 20 }.coerceIn(1, 20))
         }
         return Limits(0, 0, 3)
     }
@@ -402,6 +424,7 @@ class DownloadHub(private val apps: Apps, private val alpine: Alpine, private va
         if (installed("qbittorrent")) runCatching {
             TorrentClients.request("$QBT/transfer/setDownloadLimit", qform("limit" to l.down.toString()))
             TorrentClients.request("$QBT/transfer/setUploadLimit", qform("limit" to l.up.toString()))
+            queueing(l.concurrent.coerceIn(1, 20))
         }
     }
 

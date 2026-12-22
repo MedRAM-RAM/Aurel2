@@ -19,32 +19,29 @@ class Organizer(
     private val stremio: Stremio,
     private val mediaDirs: () -> MediaDirs,
 ) {
-    private val stateFile = File(paths.root, "organizer.json")
-    private val lock = Any()
+    private val store = JsonFile.of(File(paths.root, "organizer.json"))
     val log = LogRing(300)
     @Volatile var running = false; private set
 
     /** A file that belongs to a Discover request, with what was asked for. */
-    data class Tracked(val identity: Identity, val requestId: String)
+    data class Tracked(val identity: Identity, val requestId: String, val auto: Boolean = false)
 
-    /** [bySource] also includes tracked videos from a partially completed import that are still in the library. */
-    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>, val bySource: Map<String, String> = emptyMap(), val errors: List<String> = emptyList())
+    /**
+     * [bySource] also includes tracked videos from a partially completed import that are still in the library;
+     * [skipped] are the tracked videos that will not be filed: "sample", "duplicate", "lower" or "ignored".
+     */
+    data class Result(val run: JSONObject?, val plans: List<OrganizerCore.Plan>, val imported: List<String>, val bySource: Map<String, String> = emptyMap(),
+                      val skipped: Map<String, String> = emptyMap(), val errors: List<String> = emptyList())
 
-    fun reviewCount(): Int = synchronized(lock) { load().optJSONArray("review")?.length() ?: 0 }
+    fun reviewCount(): Int = store.peek().objects("review").size
+    /** The files waiting for the user's decision. */
+    fun waiting(): Set<String> = store.peek().objects("review").map { it.optString("path") }.toSet()
 
     // --- state --------------------------------------------------------------------------
 
-    private fun load(): JSONObject = runCatching { JSONObject(stateFile.readText()) }.getOrElse { JSONObject() }
-    private fun save(s: JSONObject) {
-        val tmp = File(stateFile.path + ".tmp"); tmp.writeText(s.toString())
-        if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
-    }
-    private fun JSONObject.obj(k: String): JSONObject = optJSONObject(k) ?: JSONObject().also { put(k, it) }
-    private fun JSONObject.arr(k: String): JSONArray = optJSONArray(k) ?: JSONArray().also { put(k, it) }
-
-    fun stateJson(): JSONObject = synchronized(lock) {
-        val s = load()
-        JSONObject().put("review", s.optJSONArray("review") ?: JSONArray())
+    fun stateJson(): JSONObject {
+        val s = store.peek()
+        return JSONObject().put("review", s.optJSONArray("review") ?: JSONArray())
             .put("runs", JSONArray(s.optJSONArray("runs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty().takeLast(15).reversed()
                 .map { r -> JSONObject().put("id", r.optString("id")).put("at", r.optLong("at")).put("count", r.optJSONArray("items")?.length() ?: 0)
                     .put("undone", r.optBoolean("undone")).put("items", JSONArray((r.optJSONArray("items") ?: JSONArray()).let { a -> (0 until minOf(a.length(), 50)).map { i ->
@@ -54,8 +51,28 @@ class Organizer(
             .put("lastError", s.optString("lastError").ifEmpty { null } ?: JSONObject.NULL)
     }
 
-    /** Quality score of every file Aurel filed, by library-relative path. */
-    fun qualities(): JSONObject = synchronized(lock) { load().optJSONObject("quality") ?: JSONObject() }
+    /** The library-relative path of a file in Movies or Shows; null for any other file. */
+    private fun relative(f: File): String? = mediaDirs().let { d ->
+        listOf(OrganizerCore.MOVIES to d.movies, OrganizerCore.SHOWS to d.shows).firstNotNullOfOrNull { (top, dir) -> f.path.takeIf { it.startsWith(dir.path + "/") }?.let { top + it.removePrefix(dir.path) } }
+    }
+
+    /** The quality score recorded when Aurel filed [f]; null for a file it did not file. */
+    fun quality(f: File): Int? = store.peek().optJSONObject("quality")?.let { q -> relative(f)?.takeIf(q::has)?.let(q::optInt) }
+
+    /** A title's folder got a new name: its files keep their quality scores. */
+    fun renamed(from: File, to: File) = synchronized(lock) {
+        store.edit { s ->
+            val old = relative(from) ?: return@edit; val new = relative(to) ?: return@edit
+            for (part in listOf("quality", "done")) s.optJSONObject(part)?.let { o ->
+                for (k in o.keys().asSequence().toList()) {
+                    if (part == "quality" && k.startsWith("$old/")) o.put(new + k.removePrefix(old), o.remove(k))
+                    else if (part == "done" && o.optString(k).startsWith("$old/")) o.put(k, new + o.optString(k).removePrefix(old))
+                }
+            }
+        }
+    }
+
+    private fun JSONObject.child(k: String): JSONObject = optJSONObject(k) ?: JSONObject().also { put(k, it) }
 
     fun libraryCounts(): JSONObject {
         val d = mediaDirs()
@@ -88,10 +105,10 @@ class Organizer(
 
     private fun runLocked(dryRun: Boolean, busy: Set<String>, tracked: Map<String, Tracked>, allowUntracked: Boolean, beforeMove: (File) -> Unit): Result {
         val dirs = mediaDirs()
-        val state = load()
-        val done = state.obj("done")
-        val qualities = state.obj("quality")
-        val lookups = state.obj("lookups")
+        val state = store.copy()
+        val done = state.child("done")
+        val qualities = state.child("quality")
+        val lookups = state.child("lookups")
         val lib = DiskLibrary(dirs, qualities)
         val now = System.currentTimeMillis()
 
@@ -114,6 +131,7 @@ class Organizer(
         val review = JSONArray()
         val imported = mutableListOf<String>()
         val bySource = LinkedHashMap<String, String>()
+        val skipped = LinkedHashMap<String, String>()
         val errors = mutableListOf<String>()
         val runId = now.toString(36)
         val stillThere = HashSet<String>()
@@ -125,8 +143,10 @@ class Organizer(
             if (f.path in busy || busy.any { f.path.startsWith("$it/") }) continue
             if (done.has(key)) {
                 val previous = done.optString(key)
-                if (f.path in tracked && '/' in previous && dirs.lib(previous).let { it.isFile && it.length() == f.length() })
-                    bySource[f.path] = previous
+                if (f.path in tracked) {
+                    if ('/' !in previous) skipped[f.path] = previous
+                    else if (dirs.lib(previous).let { it.isFile && it.length() == f.length() }) bySource[f.path] = previous
+                }
                 continue
             }
             val t = tracked[f.path]
@@ -145,7 +165,9 @@ class Organizer(
             val plan = OrganizerCore.plan(candidate, lib)
             plans += plan
             if (dryRun) continue
-            when (plan.action) {
+            // A release the user picked by hand is not dropped for being worse than the copy in the library: they decide.
+            val action = if (plan.action == Action.LOWER && t != null && !t.auto) Action.REVIEW else plan.action
+            when (action) {
                 Action.IMPORT, Action.UPGRADE -> {
                     val item = runCatching { place(f, plan, dirs, runId, fd.subs, r, fd.videosInRoot, beforeMove) }
                         .getOrElse { e -> log.add("Could not file ${f.name}: ${e.message}"); errors += "${f.name}: ${e.message}"; null } ?: continue
@@ -154,7 +176,7 @@ class Organizer(
                     done.put(key, plan.destination)
                     log.add("${if (plan.action == Action.UPGRADE) "Upgraded" else "Added"} ${plan.destination}")
                 }
-                Action.DUPLICATE, Action.LOWER, Action.SAMPLE -> done.put(key, plan.action.name.lowercase())
+                Action.DUPLICATE, Action.LOWER, Action.SAMPLE -> { done.put(key, action.name.lowercase()); if (t != null) skipped[f.path] = action.name.lowercase() }
                 Action.EXISTS, Action.REVIEW -> review.put(reviewJson(f.path, f.length(), plan, fd.hint))
             }
         }
@@ -164,19 +186,19 @@ class Organizer(
             // Forget what is no longer in Downloads, so the state doesn't grow forever.
             done.keys().asSequence().toList().filter { k -> k.substringBeforeLast('|').let { it !in stillThere && !(it.startsWith("/") && File(it).exists()) } }.forEach { done.remove(it) }
             if (items.length() > 0) {
-                val runs = state.arr("runs")
+                val runs = state.array("runs")
                 runs.put(JSONObject().put("id", runId).put("at", now).put("items", items))
                 while (runs.length() > 30) runs.remove(0)
             }
             state.put("lastRun", now).remove("lastError")
-            save(state)
+            store.save(state)
             if (cfg.organizeMethod == "move") {
                 val keep = roots.map { it.first.absoluteFile.normalize() }.toSet()
                 for (path in bySource.keys) LibraryFiles.pruneParents(File(path), keep)
             }
             purgeTrash(dirs)
         }
-        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported, bySource, errors)
+        return Result(if (items.length() > 0) JSONObject().put("id", runId).put("count", items.length()) else null, plans, imported, bySource, skipped, errors)
     }
 
     private fun reviewJson(path: String, size: Long, plan: OrganizerCore.Plan, hint: String?) = JSONObject()
@@ -282,8 +304,8 @@ class Organizer(
 
     /** Reverses a run: links and copies are deleted, moves go back, replaced files come back. */
     fun undo(runId: String): Int = synchronized(lock) {
-        val state = load()
-        val runs = state.arr("runs")
+        val state = store.copy()
+        val runs = state.array("runs")
         val run = (0 until runs.length()).map(runs::getJSONObject).firstOrNull { it.optString("id") == runId && !it.optBoolean("undone") }
             ?: throw IllegalArgumentException("Nothing to undo for that run")
         val items = run.getJSONArray("items")
@@ -316,30 +338,30 @@ class Organizer(
                 n++
             }
         } catch (e: IOException) {
-            save(state) // Retrying must not reverse a transfer twice.
+            store.save(state) // Retrying must not reverse a transfer twice.
             throw e
         }
         run.put("undone", true)
-        val done = state.obj("done")
+        val done = state.child("done")
         val dests = (0 until items.length()).map { items.getJSONObject(it).getString("dest") }.toSet()
         val d = mediaDirs()
         done.keys().asSequence().toList().filter { k -> done.optString(k).let { v -> v.contains('/') && d.lib(v).path in dests } }.forEach { done.remove(it) }
-        save(state)
+        store.save(state)
         log.add("Undid run $runId ($n files)")
         n
     }
 
     /** Files a review entry as the user identified it ([replace]: replace the copy in the library). */
-    fun resolve(id: String, identity: Identity, replace: Boolean, beforeMove: (File) -> Unit): String = synchronized(lock) {
-        val state = load()
-        val review = state.arr("review")
+    fun resolve(id: String, identity: Identity, replace: Boolean, beforeMove: (File) -> Unit): Resolved = synchronized(lock) {
+        val state = store.copy()
+        val review = state.array("review")
         val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: throw IllegalArgumentException("That file is no longer waiting")
         val entry = review.getJSONObject(idx)
         val dirs = mediaDirs()
         val path = entry.getString("path")
         val f = if (path.startsWith("/")) File(path) else File(dirs.downloads, path)
-        if (!f.isFile) { review.remove(idx); save(state); throw IllegalArgumentException("The file is gone") }
-        val qualities = state.obj("quality")
+        if (!f.isFile) { review.remove(idx); store.save(state); throw IllegalArgumentException("The file is gone") }
+        val qualities = state.child("quality")
         // Relative to the folder above the file's own, so the planner still sees the torrent folder's name.
         val above = f.parentFile!!.parentFile ?: f.parentFile!!
         val rel = f.path.removePrefix(above.path).trimStart('/')
@@ -351,43 +373,56 @@ class Organizer(
         val item = place(f, plan, dirs, runId, subs.associateBy { it.path.removePrefix(above.path).trimStart('/') }, rel, 1, beforeMove)
         val destination = requireNotNull(plan.destination)
         qualities.put(destination, plan.quality.score)
-        state.obj("done").put("${f.path}|$size", plan.destination)
+        state.child("done").put("${f.path}|$size", plan.destination)
         review.remove(idx)
-        state.arr("runs").put(JSONObject().put("id", runId).put("at", System.currentTimeMillis()).put("items", JSONArray().put(item)))
-        save(state)
+        state.array("runs").put(JSONObject().put("id", runId).put("at", System.currentTimeMillis()).put("items", JSONArray().put(item)))
+        store.save(state)
         log.add("Added ${plan.destination}")
-        destination
+        Resolved(f.path, destination)
     }
 
-    fun ignore(id: String) = synchronized(lock) {
-        val state = load(); val review = state.arr("review")
-        val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: return@synchronized false
+    /** A file from the review list that is now in the library: where it was, and its library-relative place. */
+    data class Resolved(val source: String, val destination: String)
+
+    /** Drops a review entry; returns the file's path, or null when it was no longer waiting. */
+    fun ignore(id: String): String? = synchronized(lock) {
+        val state = store.copy(); val review = state.array("review")
+        val idx = (0 until review.length()).firstOrNull { review.getJSONObject(it).optString("id") == id } ?: return@synchronized null
         val e = review.getJSONObject(idx)
-        state.obj("done").put("${e.getString("path")}|${e.optLong("size")}", "ignored")
-        review.remove(idx); save(state); true
+        state.child("done").put("${e.getString("path")}|${e.optLong("size")}", "ignored")
+        review.remove(idx); store.save(state); e.getString("path")
     }
 
     // --- subtitles from addons ------------------------------------------------------------
 
-    /** Fetches the wanted languages that a newly filed video lacks, from subtitle addons. */
-    fun fetchSubtitles(dest: File, type: String, videoId: String) {
+    /**
+     * Fetches the wanted languages that [dest] lacks, from subtitle addons; returns the ones still missing.
+     * Throws when no addon could be reached.
+     */
+    fun fetchSubtitles(dest: File, type: String, videoId: String): Set<String> {
         val wanted = cfg.subtitleLangs.split(',', ' ').mapNotNull { OrganizerCore.languageCode(it) }.distinct()
-        if (wanted.isEmpty() || !dest.isFile) return
+        if (wanted.isEmpty() || !dest.isFile) return emptySet()
         val base = dest.name.substringBeforeLast('.')
         val have = dest.parentFile!!.list().orEmpty().filter { MediaNameCore.isSubtitle(it) && it.startsWith(base) }
             .mapNotNull { OrganizerCore.subtitleInfo(it, base).lang }.toSet()
-        val missing = wanted - have
-        if (missing.isEmpty()) return
-        val found = runCatching { stremio.subtitles(type, videoId, mapOf("filename" to dest.name, "videoSize" to dest.length().toString())) }.getOrDefault(emptyList())
-        for (lang in missing) {
-            val sub = found.firstOrNull { OrganizerCore.languageCode(it.lang) == lang || it.lang == lang } ?: continue
-            runCatching {
-                val bytes = Stremio.get(sub.url, 20_000, 3 shl 20)
-                val text = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes() else bytes
-                val name = OrganizerCore.subtitleName(base, OrganizerCore.SubInfo(lang, false, false), "srt") { File(dest.parentFile, it).exists() }
-                File(dest.parentFile, name).writeBytes(text)
-                log.add("Subtitles ($lang) for ${dest.name}")
+        val missing = (wanted - have).toMutableSet()
+        if (missing.isEmpty()) return missing
+        val found = stremio.subtitles(type, videoId, mapOf("filename" to dest.name, "videoSize" to dest.length().toString()))
+        for (lang in missing.toList()) for (sub in found.filter { OrganizerCore.languageCode(it.lang) == lang || it.lang == lang }.take(3)) {
+            val saved = runCatching {
+                val raw = Stremio.get(sub.url, 20_000, 3 shl 20)
+                val bytes = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) java.util.zip.GZIPInputStream(raw.inputStream()).readBytes() else raw
+                val ext = OrganizerCore.subtitleFormat(bytes) ?: throw IOException("not a subtitle file")
+                val name = OrganizerCore.subtitleName(base, OrganizerCore.SubInfo(lang, false, false), ext) { File(dest.parentFile, it).exists() }
+                File(dest.parentFile, name).writeBytes(bytes)
             }
+            if (saved.isSuccess) { missing -= lang; log.add("Subtitles ($lang) for ${dest.name}"); break }
         }
+        return missing
+    }
+
+    private companion object {
+        /** One for the whole process: the server's engine and the one that works without it file into the same library. */
+        val lock = Any()
     }
 }

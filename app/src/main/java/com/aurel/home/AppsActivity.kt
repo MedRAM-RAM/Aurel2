@@ -148,9 +148,9 @@ class AppsActivity : MobileActivity() {
         box.addView(head)
 
         val description = when (app.id) {
-            "mosquitto" -> getString(R.string.apps_mosquitto_description)
-            "filex" -> getString(R.string.apps_filex_description)
-            "minecraft" -> getString(R.string.apps_minecraft_description, app.update.target.orEmpty().substringBeforeLast('-'))
+            "jellyfin" -> getString(R.string.app_jellyfin)
+            "qbittorrent" -> getString(R.string.app_qbittorrent)
+            "aria2" -> getString(R.string.app_aria2)
             else -> app.description.substringBefore(". ").let { if (it.endsWith('.')) it else "$it." }
         }
         box.addView(design.text(description, TypeStyle.BodyMedium, p.onSurfaceVariant),
@@ -220,11 +220,9 @@ class AppsActivity : MobileActivity() {
             val installed = apps.isInstalled(app)
             if (installed) installedCount++
             val off = cfg.isDisabled(app.id)
-            // A multi-service app is as healthy as its least healthy process.
-            val d = app.serviceNames.mapNotNull { running[it] }.maxByOrNull { it.state.severity() }
-                ?.takeIf { app.serviceNames.all { n -> running.containsKey(n) } }
+            val d = running[app.id]
             val mine = busy && Jobs.title?.endsWith(app.name) == true
-            val upd = if (installed) AppUpdates.statusFor(this, apps, alpine, app) else null
+            val upd = if (installed) AppUpdates.statusFor(apps, alpine, app) else null
             if (installed && upd?.eligible == true) eligible += app
             when {
                 mine -> c.pill.set(Jobs.title.orEmpty().substringBefore(' '), Tone.Primary)
@@ -370,7 +368,7 @@ class AppsActivity : MobileActivity() {
 
     private fun confirmUpdateAll() {
         if (Jobs.running) return
-        val eligible = AppUpdates.eligibleApps(this, apps, alpine)
+        val eligible = AppUpdates.eligibleApps(apps)
         if (eligible.isEmpty()) return
         design.confirm(
             "Update ${eligible.size} app${if (eligible.size == 1) "" else "s"}?",
@@ -394,22 +392,9 @@ class AppsActivity : MobileActivity() {
     /** Less frequent and destructive actions for an installed app. */
     private fun manageSheet(app: AppDef) {
         val s = design.sheet(app.name, "Port ${app.port} · ${app.size}")
-        app.connection?.let { connection ->
-            connection.password(alpine.root)?.let { password ->
-                s.body.addView(design.text(getString(R.string.apps_connection_details, app.port, connection.username, password), TypeStyle.BodyMedium).apply {
-                    setTextIsSelectable(true)
-                }, design.lp(bottom = Space.MD))
-            }
-        }
         ModuleResources.of(this, app.id)?.let { resources ->
             s.body.addView(design.text(resources.summary, TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(bottom = Space.XS))
-            val note = when (app.id) {
-                "mosquitto" -> getString(R.string.apps_mosquitto_resource_note)
-                "filex" -> getString(R.string.apps_filex_resource_note)
-                "minecraft" -> getString(R.string.apps_minecraft_resource_note)
-                else -> resources.note
-            }
-            if (note.isNotBlank()) s.body.addView(design.text(note, TypeStyle.BodySmall, p.onSurfaceVariant),
+            if (resources.note.isNotBlank()) s.body.addView(design.text(resources.note, TypeStyle.BodySmall, p.onSurfaceVariant),
                 design.lp(bottom = Space.MD))
         }
         val busy = Jobs.running
@@ -418,7 +403,7 @@ class AppsActivity : MobileActivity() {
             setDisabled(app, !on)
         }
         g.item(run.view)
-        val upd = AppUpdates.statusFor(this, apps, alpine, app)
+        val upd = AppUpdates.statusFor(apps, alpine, app)
         val (updTitle, updSub, updEnabled) = when (upd?.status) {
             AppUpdatesCore.STATUS_OUTDATED -> Triple(
                 "Update",
