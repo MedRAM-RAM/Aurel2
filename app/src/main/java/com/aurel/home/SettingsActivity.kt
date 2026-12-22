@@ -287,7 +287,7 @@ class SettingsActivity : MobileActivity() {
         s.body.addView(line, design.lp(top = Space.XS))
         val progress = LinearProgress(this, p.alpha(p.primary, 0.2f), p.primary).apply { visibility = View.GONE }
         s.body.addView(progress, design.lp(top = Space.MD))
-        val actions = design.row()
+        val actions = FlowLayout(this, design.dp(Space.SM), design.dp(Space.XS))
         s.body.addView(actions, design.lp(top = Space.LG))
         val modes = listOf("off", "wifi", "any")
         val modeNames = listOf(R.string.update_auto_off, R.string.update_auto_wifi, R.string.update_auto_any).map(::getString)
@@ -295,23 +295,32 @@ class SettingsActivity : MobileActivity() {
         auto.view.setOnClickListener {
             design.choose(getString(R.string.update_auto), modeNames.map { it to null }, modes.indexOf(cfg.autoUpdate)) { i ->
                 cfg.autoUpdate = modes[i]; UpdateJobService.schedule(this); auto.value.text = modeNames[i]; auto.value.visibility = View.VISIBLE
-                if (modes[i] != "off") Thread { runCatching { Updater.autoDownload(this) }; pollNow(true) }.start()
+                if (modes[i] != "off") Thread { runCatching { Updater.autoDownload(applicationContext) } }.start()
             }
         }
         auto.view.isClickable = true
         s.body.addView(auto.view, design.lp(top = Space.LG))
+        val notes = design.text("", TypeStyle.BodyMedium, p.onSurfaceVariant).apply { visibility = View.GONE }
+        s.body.addView(notes, design.lp(top = Space.LG))
         var open = true
-        s.onClosed = { open = false }
+        s.onClosed = { open = false; pollNow = {} }
         s.done(); s.show()
 
+        var previousActions: Triple<Boolean, Boolean, Boolean>? = null
         fun show(u: org.json.JSONObject) {
             val latest = u.optJSONObject("latest")
             val state = u.optString("state")
-            actions.removeAllViews()
-            val installing = state == "downloading" || state == "installing" || state == "confirm"
+            val details = if (latest != null && u.optBoolean("available")) {
+                val size = DownloadsCore.sizeText(latest.optLong("size"))
+                listOf(getString(R.string.update_package, size), latest.optString("notes")).filter { it.isNotBlank() }.joinToString("\n\n")
+            } else ""
+            if (notes.text.toString() != details) notes.text = details
+            notes.visibility = if (details.isBlank()) View.GONE else View.VISIBLE
+            val installing = state == "staging" || state == "downloading" || state == "installing" || state == "confirm"
             progress.visibility = if (state == "downloading") View.VISIBLE else View.GONE
             if (state == "downloading" && u.optLong("total") > 0) progress.fraction = u.optLong("done").toFloat() / u.optLong("total")
             line.text = when {
+                state == "staging" -> getString(R.string.update_staging)
                 state == "downloading" -> getString(R.string.update_downloading, u.optLong("done") / 1_048_576)
                 state == "installing" -> getString(R.string.update_installing)
                 state == "confirm" -> getString(R.string.update_confirm)
@@ -321,10 +330,14 @@ class SettingsActivity : MobileActivity() {
                 u.optBoolean("available") -> getString(R.string.update_available, latest?.optString("version").orEmpty(), u.optString("version"))
                 else -> getString(R.string.update_current, u.optString("version"))
             }
+            val actionState = Triple(installing, u.optBoolean("available"), u.isNull("staged"))
+            if (actionState == previousActions) return
+            previousActions = actionState
+            actions.removeAllViews()
             if (!installing && u.optBoolean("available")) actions.addView(design.button(getString(if (u.isNull("staged")) R.string.update_install else R.string.update_install_ready), ButtonKind.Filled, Icon.Download) {
-                Thread { val err = Updater.installLatest(this); runOnUiThread { err?.let { design.snackbar(it) } } }.start()
+                Thread { val err = Updater.installLatest(applicationContext); runOnUiThread { err?.let { design.snackbar(it) } } }.start()
             })
-            if (!installing) actions.addView(design.button(getString(R.string.update_check), ButtonKind.Text, Icon.Refresh) { poll(true) }, design.lp(-2, -2, start = Space.SM))
+            if (!installing) actions.addView(design.button(getString(R.string.update_check), ButtonKind.Text, Icon.Refresh) { poll(true) })
         }
         fun loop() {
             if (!open || isFinishing || isDestroyed) return
@@ -363,17 +376,18 @@ class SettingsActivity : MobileActivity() {
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Could not write the file")
             }) { r -> design.snackbar(if (r.isSuccess) getString(R.string.backup_saved) else r.exceptionOrNull()!!.text(), long = r.isFailure) }
             BACKUP_RESTORE -> background({
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read the file")
-                if (bytes.size > 1 shl 20) throw IllegalArgumentException("This is not an Aurel backup.")
+                val bytes = contentResolver.openInputStream(uri)?.use { ImportCore.read(it, 1 shl 20) }
+                    ?: error(getString(R.string.backup_bad_file))
                 val restored = BackupCore.parse(String(bytes))
                 cfg.restore(restored.prefs)
+                UpdateJobService.schedule(this)
                 val have = MediaHost.call(this, "GET", "discover/addons").optJSONArray("addons")
                     ?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("url") } }.orEmpty().toSet()
                 var failed = 0
                 for (a in restored.addons) {
                     runCatching {
-                        if (StremioCore.normalizeUrl(a.url) !in have.mapNotNull { StremioCore.normalizeUrl(it) }) MediaHost.call(this, "POST", "discover/addons", body = JSONObject().put("url", a.url))
-                        if (!a.enabled) MediaHost.call(this, "POST", "discover/addons/toggle", body = JSONObject().put("url", a.url).put("enabled", false))
+                        if (a.url !in have) MediaHost.call(this, "POST", "discover/addons", body = JSONObject().put("url", a.url))
+                        MediaHost.call(this, "POST", "discover/addons/toggle", body = JSONObject().put("url", a.url).put("enabled", a.enabled))
                     }.onFailure { failed++ }
                 }
                 failed

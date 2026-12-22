@@ -2,7 +2,6 @@ package com.aurel.home
 
 import android.app.Activity
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -82,10 +81,18 @@ class DownloadsActivity : MobileActivity() {
     override fun onResumeUnlocked() {
         running = true
         poll()
-        // A link shared to Aurel, or the Discover page, can hand over one to add.
-        intent?.data?.let { d ->
+        // Never enqueue something sent by another app without confirmation.
+        if (intent.action == Intent.ACTION_SEND) {
+            val shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            if (shared.isNotBlank()) addSheet(shared)
+        } else intent.data?.let { d ->
             intent.data = null
-            if (d.scheme == "content" || d.scheme == "file") importUri(d, d.lastPathSegment.orEmpty()) else addSheet(d.toString())
+            if (d.scheme == "content" || d.scheme == "file") {
+                design.confirm(getString(R.string.dl_add), getString(R.string.dl_confirm_file), getString(R.string.dl_add)) {
+                    importUri(d, d.lastPathSegment.orEmpty())
+                }
+            } else addSheet(d.toString())
         }
     }
 
@@ -306,15 +313,15 @@ class DownloadsActivity : MobileActivity() {
         val s = design.sheet(getString(R.string.dl_add))
         val links = design.field(s.body, getString(R.string.dl_links), prefill.orEmpty(), multiline = true, supporting = getString(R.string.dl_links_help), mono = true)
         links.edit.minLines = 3; links.edit.gravity = android.view.Gravity.TOP
-        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         val tools = design.row()
         tools.addView(design.button(getString(R.string.dl_paste), ButtonKind.Tonal, Icon.Paste, compact = true) {
-            val text = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-            links.edit.setText((links.value.trimEnd() + "\n" + text).trim())
+            val text = getSystemService(ClipboardManager::class.java)?.primaryClip
+                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+            if (text.isEmpty()) design.snackbar(getString(R.string.dl_paste_empty))
+            else links.edit.append(if (links.value.isBlank()) text else "\n$text")
         }, design.lp(-2, -2, end = Space.SM))
         tools.addView(design.button(getString(R.string.dl_file), ButtonKind.Tonal, Icon.Folder, compact = true) { s.close(); pickFile() })
         s.body.addView(tools, design.lp(top = Space.MD))
-        if (prefill == null && DownloadsCore.parseLinks(clip).links.isNotEmpty() && links.value.isEmpty()) links.edit.setText(clip)
 
         var dir = pickedOptions.dir
         var connections = pickedOptions.connections
@@ -391,11 +398,14 @@ class DownloadsActivity : MobileActivity() {
 
     /** A .torrent or .metalink file the user picked or opened from another app. */
     private fun importUri(uri: android.net.Uri, fallbackName: String) {
-        val name = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: fallbackName
         val options = pickedOptions
         background({
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(getString(R.string.dl_bad_file))
-            if (bytes.size > 8 shl 20) error(getString(R.string.dl_bad_file))
+            val name = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: fallbackName
+            val bytes = contentResolver.openInputStream(uri)?.use { ImportCore.read(it, 8 shl 20) }
+                ?: error(getString(R.string.dl_bad_file))
             hub.addFile(name, bytes, options)
         }) { r -> reportAdd(r.getOrNull(), r.exceptionOrNull()) }
     }

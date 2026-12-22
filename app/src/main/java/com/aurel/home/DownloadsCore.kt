@@ -1,5 +1,6 @@
 package com.aurel.home
 
+import java.net.URI
 import java.util.Locale
 
 /**
@@ -99,23 +100,24 @@ object DownloadsCore {
     private val HASH40 = Regex("""(?i)^[0-9a-f]{40}$""")
     private val HASH32 = Regex("""(?i)^[a-z2-7]{32}$""")
 
+    private val magnetHash = Regex("""(?i)[?&]xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})(?=&|$)""")
+
     fun linkType(raw: String): LinkType {
         val s = raw.trim()
-        val lower = s.lowercase(Locale.ROOT)
-        return when {
-            lower.startsWith("magnet:?") && lower.contains("xt=urn:btih:") -> LinkType.MAGNET
-            HASH40.matches(s) || HASH32.matches(s) -> LinkType.INFO_HASH
-            lower.startsWith("http://") || lower.startsWith("https://") -> {
-                val path = lower.substringBefore('#').substringBefore('?')
-                when {
-                    path.endsWith(".torrent") -> LinkType.TORRENT_URL
-                    path.endsWith(".metalink") || path.endsWith(".meta4") -> LinkType.METALINK_URL
-                    s.length > 12 && s.substringAfter("://").substringBefore('/').isNotEmpty() -> LinkType.HTTP
-                    else -> LinkType.INVALID
-                }
+        if (s.startsWith("magnet:?", ignoreCase = true))
+            return if (magnetHash.containsMatchIn(s)) LinkType.MAGNET else LinkType.INVALID
+        if (HASH40.matches(s) || HASH32.matches(s)) return LinkType.INFO_HASH
+        val uri = runCatching { URI(s) }.getOrNull() ?: return LinkType.INVALID
+        if (uri.host.isNullOrEmpty() || uri.port > 65535) return LinkType.INVALID
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        return when (uri.scheme?.lowercase(Locale.ROOT)) {
+            "http", "https" -> when {
+                path.endsWith(".torrent") -> LinkType.TORRENT_URL
+                path.endsWith(".metalink") || path.endsWith(".meta4") -> LinkType.METALINK_URL
+                else -> LinkType.HTTP
             }
-            lower.startsWith("ftp://") && s.length > 8 -> LinkType.FTP
-            lower.startsWith("sftp://") && s.length > 9 -> LinkType.SFTP
+            "ftp" -> LinkType.FTP
+            "sftp" -> LinkType.SFTP
             else -> LinkType.INVALID
         }
     }
@@ -131,14 +133,24 @@ object DownloadsCore {
 
     /** Reads what the user pasted: one link per line (or separated by spaces), duplicates dropped, hashes made into magnets. */
     fun parseLinks(text: String): ParsedLinks {
-        val seen = LinkedHashSet<String>()
+        val seen = HashSet<Any>()
         val ok = mutableListOf<ParsedLink>()
         val bad = mutableListOf<String>()
-        for (token in text.split(Regex("""[\s,;]+""")).map { it.trim().trim('<', '>', '"', '\'') }.filter { it.isNotEmpty() }) {
+        // Commas and semicolons inside a path or a signed query belong to the URL.
+        val separator = Regex("""(?i)[\s،؛]+|[,;](?=<?["']?(?:https?://|s?ftp://|magnet:\?))""")
+        for (raw in text.split(separator)) {
+            val token = raw.trimEnd(',', ';').trim('<', '>', '"', '\'')
+            if (token.isEmpty()) continue
             val type = linkType(token)
             if (type == LinkType.INVALID) { bad += token; continue }
             val link = if (type == LinkType.INFO_HASH) "magnet:?xt=urn:btih:$token" else token
-            if (seen.add(link.lowercase(Locale.ROOT))) ok += ParsedLink(link, if (type == LinkType.INFO_HASH) LinkType.MAGNET else type)
+            val key = if (link.startsWith("magnet:", true)) {
+                magnetHash.find(link)!!.groupValues[1].lowercase(Locale.ROOT)
+            } else {
+                // URI equality ignores scheme and host case, but keeps path, credentials and query case.
+                URI(link)
+            }
+            if (seen.add(key)) ok += ParsedLink(link, if (type == LinkType.INFO_HASH) LinkType.MAGNET else type)
         }
         return ParsedLinks(ok, bad)
     }
@@ -150,11 +162,10 @@ object DownloadsCore {
 
     /** What to call a download until the client knows: the magnet's name, or the last part of the address. */
     fun displayName(link: String): String {
-        magnetName(link)?.let { return it }
-        if (link.startsWith("magnet:")) return link.substringAfter("btih:").substringBefore('&').take(40)
+        if (link.startsWith("magnet:", true)) return magnetName(link) ?: magnetHash.find(link)?.groupValues?.get(1).orEmpty()
         val path = link.substringBefore('#').substringBefore('?').trimEnd('/')
         val last = path.substringAfterLast('/').ifEmpty { path.substringAfter("://").substringBefore('/') }
-        return runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last).ifEmpty { link.take(60) }
+        return runCatching { java.net.URLDecoder.decode(last.replace("+", "%2B"), "UTF-8") }.getOrDefault(last).ifEmpty { link.take(60) }
     }
 
     /** A name safe for a file ("a/b:c" → "a b c"); null when nothing is left. */
@@ -208,12 +219,14 @@ object DownloadsCore {
 
     /** "2M", "500K", "1.5m" or "800" (KB/s) → bytes per second; null if it is not a rate. */
     fun parseRate(text: String): Long? {
+        if (text.isBlank()) return 0
         val t = text.trim().lowercase(Locale.ROOT).removeSuffix("/s").removeSuffix("b").trim()
-        if (t.isEmpty()) return 0
+            .replace('٫', '.').map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
         val m = Regex("""^(\d+(?:[.,]\d+)?)\s*([kmg]?)$""").find(t) ?: return null
         val n = m.groupValues[1].replace(',', '.').toDouble()
         val mult = when (m.groupValues[2]) { "g" -> 1L shl 30; "m" -> 1L shl 20; "k", "" -> 1L shl 10; else -> 1L }
-        return (n * mult).toLong()
+        val bytes = n * mult
+        return if (bytes >= Long.MAX_VALUE.toDouble() || (n > 0 && bytes < 1)) null else bytes.toLong()
     }
 
     /** The header lines for aria2 ("Referer: …", "Cookie: …", "User-Agent: …" kept apart where aria2 has an option). */

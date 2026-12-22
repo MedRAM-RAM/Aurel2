@@ -1,7 +1,13 @@
 
 # Changelog
 
-What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel/releases
+What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel2/releases
+
+## 1.10.0
+
+Local Watch later search, Android link sharing, Arabic speed limits and improved backup restore.
+Protect paused downloads, partially filed packs and existing library files. Stable updates now
+verify the APK against the published size and SHA-256 before installation.
 
 ## 1.9.0
 

@@ -44,12 +44,23 @@ class DiscoverActivity : MobileActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) { drawRecent() }
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    if (!::grid.isInitialized) return
+                    drawRecent()
+                    if (mode == 2 || (s.isNullOrBlank() && query.isNotEmpty())) {
+                        query = s?.toString()?.trim().orEmpty()
+                        reload()
+                    }
+                }
             })
         }
         recent = design.column(); page.addView(recent)
         val seg = design.segmented(listOf(getString(R.string.discover_movies), getString(R.string.discover_shows), getString(R.string.discover_later)), 0) { i ->
-            mode = i; chosen = -1; genre = null; reload()
+            // A private filter on the saved list must not be sent to addons on a tab change.
+            if (mode == 2 && i != 2) field.edit.text.clear()
+            mode = i; chosen = -1; genre = null
+            field.edit.hint = getString(if (mode == 2) R.string.discover_saved_search else R.string.discover_search_hint)
+            reload()
         }
         page.addView(seg.view, design.lp(top = Space.MD))
         picker = design.column(); page.addView(picker, design.lp(top = Space.MD))
@@ -57,15 +68,21 @@ class DiscoverActivity : MobileActivity() {
         grid = design.column(); page.addView(grid)
         if (savedInstanceState == null) design.enter(page)
         mediaCall("GET", "discover/catalogs") { r ->
-            r.onFailure { message(it.text()) }
-            r.onSuccess { o -> catalogs = o.optJSONArray("catalogs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty(); reload() }
+            r.onFailure {
+                catalogs = emptyList()
+                if (mode != 2 && query.isEmpty()) message(it.text())
+            }
+            r.onSuccess { o ->
+                catalogs = o.optJSONArray("catalogs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+                if (mode != 2 && query.isEmpty()) reload()
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
         // A title page may have saved or removed a title.
-        if (::grid.isInitialized && mode == 2 && query.isEmpty()) reload()
+        if (::grid.isInitialized && mode == 2) reload()
     }
 
     private fun ofType() = catalogs.orEmpty().filter { it.optString("type") == type }
@@ -78,7 +95,7 @@ class DiscoverActivity : MobileActivity() {
     private fun startSearch() {
         query = field.value.trim()
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(field.edit.windowToken, 0)
-        if (query.isNotEmpty()) cfg.searchHistory = DiscoverCore.remember(cfg.searchHistory, query)
+        if (mode != 2 && query.isNotEmpty()) cfg.searchHistory = DiscoverCore.remember(cfg.searchHistory, query)
         field.edit.clearFocus()
         drawRecent()
         reload()
@@ -88,7 +105,7 @@ class DiscoverActivity : MobileActivity() {
     private fun drawRecent() {
         recent.removeAllViews()
         val history = cfg.searchHistory
-        if (history.isEmpty() || !field.edit.hasFocus() || field.value.isNotEmpty()) return
+        if (mode == 2 || history.isEmpty() || !field.edit.hasFocus() || field.value.isNotEmpty()) return
         val flow = FlowLayout(this, design.dp(Space.SM), 0)
         history.forEach { q ->
             flow.addView(design.chip(q, Icon.Clock) { field.edit.setText(q); startSearch() })
@@ -102,12 +119,14 @@ class DiscoverActivity : MobileActivity() {
         skip = 0; items.clear(); canLoadMore = false
         token++
         grid.removeAllViews(); picker.removeAllViews(); bar.removeAllViews()
-        if (query.isNotEmpty()) { load(); return }
         if (mode == 2) {
-            items.addAll(cfg.watchLater)
-            if (items.isEmpty()) return message(getString(R.string.discover_later_empty_body), getString(R.string.discover_later_empty))
+            val saved = cfg.watchLater
+            if (saved.isEmpty()) return message(getString(R.string.discover_later_empty_body), getString(R.string.discover_later_empty))
+            items.addAll(DiscoverCore.searchSaved(saved, query))
+            if (items.isEmpty()) return message(getString(R.string.discover_nothing_body), getString(R.string.discover_nothing, query))
             render(); return
         }
+        if (query.isNotEmpty()) { load(); return }
         val list = ofType()
         if (catalogs == null) { grid.addView(design.loading(getString(R.string.discover_searching))); return }
         if (list.isEmpty()) return message(getString(R.string.discover_no_catalog_body), getString(R.string.discover_no_catalog))
@@ -136,7 +155,7 @@ class DiscoverActivity : MobileActivity() {
         val more = skip > 0
         if (!more) { grid.removeAllViews(); grid.addView(design.loading(getString(R.string.discover_searching))) }
         val call = if (query.isNotEmpty()) mediaCallFor("discover/search", buildMap {
-            put("q", query); if (mode != 2) put("type", type)
+            put("q", query); put("type", type)
         })
         else ofType().getOrNull(chosen)?.let { c ->
             mediaCallFor("discover/browse", buildMap {
@@ -157,8 +176,8 @@ class DiscoverActivity : MobileActivity() {
                     return@onSuccess
                 }
                 skip += list.size
-                items.addAll(list.filter { n -> items.none { it.id == n.id } })
-                canLoadMore = query.isEmpty() && (if (o.has("more")) o.optBoolean("more") else list.size >= 20)
+                val added = DiscoverCore.appendPage(items, list)
+                canLoadMore = added && query.isEmpty() && (if (o.has("more")) o.optBoolean("more") else list.size >= 20)
                 render()
             }
         }
@@ -179,7 +198,11 @@ class DiscoverActivity : MobileActivity() {
         bar.addView(flow, design.lp(top = Space.SM))
         val shown = DiscoverCore.apply(items, sort, era)
         if (shown.isEmpty()) {
-            grid.addView(design.state(Icon.Search, getString(R.string.discover_filter_empty), getString(R.string.discover_filter_empty_body)), design.lp(top = Space.LG))
+            grid.addView(design.state(Icon.Search, getString(R.string.discover_filter_empty),
+                getString(R.string.discover_filter_empty_body), getString(R.string.discover_reset_era)) {
+                era = DiscoverCore.Era.ANY
+                render()
+            }, design.lp(top = Space.LG))
         } else {
             design.posterGrid(grid, shown.map { m ->
                 GridItem(m.name, m.year?.toString(), m.poster) { open(m) }

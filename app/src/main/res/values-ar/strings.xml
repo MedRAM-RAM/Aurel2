@@ -678,7 +678,7 @@
     <string name="update_auto">تنزيل التحديثات تلقائيًا</string>
     <string name="update_auto_body">ينزّل Aurel الإصدار الجديد ويتحقق منه في الخلفية. التثبيت يطلب موافقتك دائمًا.</string>
     <string name="update_auto_off">متوقف</string>
-    <string name="update_auto_wifi">على Wi-Fi فقط</string>
+    <string name="update_auto_wifi">شبكات Wi-Fi غير المحدودة فقط</string>
     <string name="update_auto_any">على أي شبكة</string>
     <string name="update_downloaded">الإصدار %1$s نُزّل وتم التحقق منه. ثبّته متى شئت.</string>
     <string name="update_install_ready">تثبيت</string>
@@ -761,4 +761,12 @@
     <string name="feedback_idea">اقترح فكرة</string>
     <string name="feedback_problem">أبلغ عن مشكلة</string>
     <string name="feedback_body">يفتح صفحة في GitHub وفيها طراز هاتفك وإصدار التطبيق. تقرؤها ثم ترسلها أنت.</string>
+    <string name="update_package">حجم التحديث %1$s</string>
+    <string name="update_staging">جارٍ التحقق من التحديث وتنزيله في الخلفية…</string>
+    <string name="discover_reset_era">عرض كل السنوات</string>
+    <string name="discover_saved_search">ابحث في المحفوظات</string>
+    <string name="dl_paste_empty">لا يوجد نص للصقه</string>
+    <string name="backup_bad_file">تعذّرت قراءة النسخة الاحتياطية. الحد الأقصى ١ ميغابايت.</string>
+    <string name="dl_confirm_file">هل تريد إضافة الملف المرسل من تطبيق آخر إلى قائمة التنزيلات؟</string>
+    <string name="lib_state_partial">أُضيف جزئيًا</string>
 </resources>

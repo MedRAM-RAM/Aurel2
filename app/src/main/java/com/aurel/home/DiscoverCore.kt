@@ -27,6 +27,23 @@ object DiscoverCore {
         }
     }
 
+    /** Local Watch later search. Ignore accents, Arabic vowel marks and kashida. */
+    fun searchSaved(saved: List<StremioCore.MetaPreview>, query: String): List<StremioCore.MetaPreview> {
+        if (query.isBlank()) return saved
+        fun key(text: String) = MediaNameCore.normalize(text.replace("ـ", ""))
+        val terms = query.trim().split(Regex("\\s+")).map(::key).filter { it.isNotEmpty() }
+        return saved.filter { m ->
+            val name = key(m.name)
+            terms.isNotEmpty() && terms.all { it in name || it == m.year?.toString() }
+        }
+    }
+
+    /** Stop paginating when an addon ignores the offset and repeats a page. */
+    fun appendPage(items: MutableList<StremioCore.MetaPreview>, page: List<StremioCore.MetaPreview>): Boolean {
+        val seen = items.mapTo(hashSetOf()) { it.type to it.id }
+        return items.addAll(page.filter { seen.add(it.type to it.id) })
+    }
+
     const val HISTORY_MAX = 5
 
     /** [query] goes first; an earlier copy (any letter case) is dropped and only the newest [HISTORY_MAX] stay. */

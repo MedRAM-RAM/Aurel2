@@ -44,7 +44,19 @@ data class Torrent(
     val files: List<TorrentFile>,
     val hasMetadata: Boolean,
 ) {
-    val complete get() = hasMetadata && files.isNotEmpty() && files.filter { it.selected }.all { it.done }
+    val id get() = "$client:$key"
+    val checking get() = state.startsWith("checking") || state == "moving"
+    val paused get() = state == "paused" || state == "pausedDL" || state == "stoppedDL"
+    val waiting get() = state == "waiting" || state == "queuedDL" || state == "allocating"
+    val unavailable get() = state == "error" || state == "removed" || state == "missingFiles" || state == "unknown"
+    val complete get() = hasMetadata && !checking && !unavailable &&
+        files.any { it.selected } && files.none { it.selected && !it.done }
+
+    /** Waiting for a client, a user or a disk check is not evidence of a stalled release. */
+    val stallExempt get() = paused || waiting || checking || complete
+
+    /** Deleting a torrent can erase even deselected files. Only delete fully accounted-for packs. */
+    fun safeToDelete(filed: Set<String>) = complete && files.all { it.selected && it.path in filed }
 
     fun json(): JSONObject = JSONObject().put("client", client).put("key", key).put("infoHash", infoHash ?: JSONObject.NULL)
         .put("name", name).put("progress", progress).put("state", state).put("size", size).put("speed", downSpeed)
@@ -104,10 +116,12 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
 
     override fun add(link: String, infoHash: String?, fileIdx: Int?, dir: String): String {
         TorrentClients.qbitTrackers(base)
+        val pauseNow = fileIdx != null && !link.startsWith("magnet:", true)
         val answer = TorrentClients.request("$base/torrents/add", TorrentClients.form(
             "urls" to TrackersCore.withTrackers(link), "savepath" to dir, "category" to "aurel", "tags" to "aurel",
-            // A single episode from a season pack: stop before downloading anything, choose the file, then start.
-            "paused" to (fileIdx != null).toString(), "stopped" to (fileIdx != null).toString(),
+            // A stopped magnet cannot fetch the file list needed to pick a single episode.
+            "paused" to pauseNow.toString(), "stopped" to pauseNow.toString(),
+            *(if (fileIdx != null && !pauseNow) arrayOf("stopCondition" to "MetadataReceived") else emptyArray()),
         ))
         if (answer.trim().startsWith("Fails", ignoreCase = true)) throw IOException("qBittorrent refused the torrent")
         return infoHash?.lowercase() ?: ""
@@ -137,7 +151,7 @@ class QBittorrent(private val base: String = "http://127.0.0.1:8081/api/v2") : T
     override fun selectOnly(t: Torrent, fileIdx: Int): Boolean {
         if (!t.hasMetadata) return false
         val n = t.files.size
-        if (fileIdx !in 0 until n) { start(t); return true }
+        if (fileIdx !in 0 until n) return false
         val others = (0 until n).filter { it != fileIdx }
         if (others.isNotEmpty()) TorrentClients.request("$base/torrents/filePrio", TorrentClients.form("hash" to t.key, "id" to others.joinToString("|"), "priority" to "0"))
         TorrentClients.request("$base/torrents/filePrio", TorrentClients.form("hash" to t.key, "id" to fileIdx.toString(), "priority" to "1"))

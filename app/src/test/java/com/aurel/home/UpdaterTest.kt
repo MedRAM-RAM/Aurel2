@@ -13,6 +13,36 @@ class UpdaterTest {
                 if (apk) put(JSONObject().put("name", "aurel-${tag.removePrefix("v")}-arm64-v8a.apk"))
             })
 
+    @Test fun stableChannelSkipsPreviewDraftAndIncompatibleAssets() {
+        val other = release("v1.13.0", apk = false, pre = false)
+        other.getJSONArray("assets").put(JSONObject().put("name", "aurel-1.13.0-x86_64.apk"))
+        val list = JSONArray().put(other).put(release("v2.0.0")).put(release("v1.20.0-beta", pre = false))
+            .put(release("v1.12.0", draft = true, pre = false)).put(release("v1.9.0", pre = false))
+            .put(release("v1.10.0", pre = false)).put(release("v4/invalid", pre = false))
+        assertEquals("v1.10.0", Updater.newest(list, stableOnly = true)?.getString("tag_name"))
+        assertNull(Updater.newest(JSONArray().put(other), stableOnly = true))
+    }
+
+    @Test fun appliesTheSelectedNetworkPolicy() {
+        assertFalse(UpdateCore.allowed("off", wifi = true, metered = false))
+        assertFalse(UpdateCore.allowed("wifi", wifi = false, metered = false))
+        assertFalse(UpdateCore.allowed("wifi", wifi = true, metered = true))
+        assertTrue(UpdateCore.allowed("wifi", wifi = true, metered = false))
+        assertTrue(UpdateCore.allowed("any", wifi = false, metered = true))
+    }
+
+    @Test fun verifiesSizeAndHashBeforeAcceptingAnUpdate() {
+        val sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        fun copy(text: String, hash: String = sha): String {
+            val out = java.io.ByteArrayOutputStream()
+            UpdateCore.copyVerified(text.byteInputStream(), out, 3, hash) {}
+            return out.toString("UTF-8")
+        }
+        assertEquals("abc", copy("abc"))
+        for (text in listOf("ab", "abcx", "abd")) assertThrows(java.io.IOException::class.java) { copy(text) }
+        assertThrows(java.io.IOException::class.java) { copy("abc", "malformed") }
+    }
+
     @Test fun picksTheHighestReleaseIncludingPreReleases() {
         val list = JSONArray().put(release("v0.9.2-beta")).put(release("v0.9.10-beta")).put(release("v0.8.4", pre = false))
         assertEquals("v0.9.10-beta", Updater.newest(list)?.getString("tag_name"))

@@ -91,6 +91,7 @@ object MediaFoldersCore {
      */
     fun conflict(d: MediaDirs): String? {
         if (within(d.movies, d.shows) || within(d.shows, d.movies)) return "same"
+        if (within(d.downloads, d.downloadsMovies) || within(d.downloads, d.downloadsShows)) return "same"
         if (within(d.downloadsMovies, d.downloadsShows) || within(d.downloadsShows, d.downloadsMovies)) return "same"
         for (lib in listOf(d.movies, d.shows)) for (dl in listOf(d.downloads, d.downloadsMovies, d.downloadsShows))
             if (within(lib, dl) || within(dl, lib)) return "library-in-downloads"

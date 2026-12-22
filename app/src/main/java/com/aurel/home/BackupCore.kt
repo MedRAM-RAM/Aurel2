@@ -14,7 +14,10 @@ object BackupCore {
     val KEYS: Map<String, Char> = mapOf(
         "autostart" to 'b', "dynamic_color" to 'b', "library_addon" to 'b', "organize_auto" to 'b', "organize_lookup" to 'b',
         "remove_finished" to 'b', "trakt_auto" to 'b', "trakt_scrobble" to 'b', "trakt_shelves" to 'b',
-        "stream_max_gb" to 'i', "stream_max_res" to 'i',
+        "stream_max_gb" to 'i', "stream_max_res" to 'i', "auto_update" to 's',
+        "media_notices" to 'b', "trackers_auto" to 'b', "series_auto" to 'b', "series_packs" to 'b',
+        "series_upgrade" to 'b', "series_pack_min_seeders" to 'i', "series_min_seeders" to 'i',
+        "series_cutoff" to 'i', "series_stall_hours" to 'i',
         "appearance" to 's', "apps_dns" to 's', "language" to 's', "organize_method" to 's', "search_history" to 's',
         "subtitle_langs" to 's', "torrent_client" to 's', "trakt_client_id" to 's', "trakt_list_slug" to 's', "watch_later" to 's',
     )
@@ -44,13 +47,18 @@ object BackupCore {
             if (!p.has(k)) continue
             val v: Any = p.get(k)
             if (!fits(type, v)) continue
-            out[k] = if (type == 'i') (v as Number).toInt() else v
+            if (k == "auto_update" && v !in setOf("off", "wifi", "any")) continue
+            if (type == 'i') {
+                val n = (v as Number).toLong()
+                if (n !in 0L..Int.MAX_VALUE.toLong() || (k == "series_stall_hours" && n == 0L)) continue
+                out[k] = n.toInt()
+            } else out[k] = v
         }
         val a = o.optJSONArray("addons") ?: JSONArray()
         val addons = (0 until a.length()).mapNotNull { i ->
             val e = a.optJSONObject(i) ?: return@mapNotNull null
-            StremioCore.normalizeUrl(e.optString("url"))?.let { Addon(e.optString("url"), e.optBoolean("enabled", true)) }
+            StremioCore.normalizeUrl(e.optString("url"))?.let { Addon(it, e.optBoolean("enabled", true)) }
         }
-        return Restored(out, addons)
+        return Restored(out, addons.distinctBy { it.url })
     }
 }

@@ -1,9 +1,10 @@
-What's new in 1.9.0
+What's new in 1.10.0
 
-- Stable release: one build that brings the three development lines together, numbered above every earlier release and signed with the same key, so it installs over 1.7.0 and 1.8.0.
-- Monitored shows, like Sonarr: tap Monitor on a show and Aurel reads its episode list every 30 minutes, searches every wanted episode every 15 minutes until a release fits your settings, downloads and files it. Calendar, Wanted, History with a blocklist, Import, quality cutoff with upgrades; stalled downloads are blocklisted and the next release is tried. A season missing completely is taken as one pack only if it fits your size limit and has enough seeders, otherwise episode by episode.
-- Automatic app updates (Settings, App updates): off, Wi-Fi only or any network; the APK is verified and you confirm the install.
-- Trakt sign-in, new Discover rows, Watch later, a home-screen widget, a Quick Settings tile, backup and restore.
-- Separate folders for downloaded and organized movies and shows; downloads are filed only after qBittorrent has re-checked every piece, and Aurel pauses downloads when space runs out.
-- TMDB matching with your own key; the tracker list refreshes weekly.
-- Library settings: "Suggest limits", and Settings > Feedback.
+- Search Watch later locally by title or year, including Arabic titles with vowel marks. Clear the year filter in one tap. Catalogs stop offering more results when an addon repeats a page.
+- Share links to Aurel from other Android apps. The clipboard is read only when you tap Paste. Signed links keep embedded commas and semicolons, and speed limits accept Arabic digits.
+- Paused, queued and checking downloads no longer time out as stalled. Aurel waits for the file list before selecting an episode from a magnet.
+- The organizer keeps unfiled parts of a pack and only removes empty folders after a move. A failed replacement restores the previous file. Undo brings back the download if the library holds the only copy.
+- Stable installations skip preview releases. App updates show the download size and changes, respect the unmetered Wi-Fi setting and check the APK size, SHA-256, version and signer before asking you to install.
+- Settings backups now include series, update, tracker and notification preferences. Restore also reapplies each addon's enabled state. Large imports stop at the file size limit.
+
+For ARM64 phones running Android 9 or later. Download the APK from this release and compare its SHA-256 with the companion file. Like 1.9.0, this build uses the project's public debug key for update compatibility. The signature alone cannot establish who built an APK.

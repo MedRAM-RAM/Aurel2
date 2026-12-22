@@ -29,6 +29,11 @@ class MediaFoldersCoreTest {
         assertEquals("/etc/passwd", d.hostPath("/etc/passwd"))
     }
 
+    @Test fun aKindMayBeInsideDownloadsButMustNotContainIt() {
+        assertEquals("same", MediaFoldersCore.layout(base, dlMovies = File(base, "Downloads"), dlShows = File("/sd/Series")).conflict())
+        assertEquals("same", MediaFoldersCore.layout(base, downloads = File("/sd/Files"), dlMovies = File("/sd"), dlShows = File("/usb/Series")).conflict())
+    }
+
     @Test fun conflicts() {
         assertEquals("same", MediaFoldersCore.layout(base, shows = File("/sdcard/AurelMedia/Movies")).conflict())
         assertEquals("same", MediaFoldersCore.layout(base, dlShows = File("/sdcard/AurelMedia/Downloads/Movies/x")).conflict())
