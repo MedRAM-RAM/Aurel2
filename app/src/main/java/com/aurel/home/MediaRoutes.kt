@@ -74,9 +74,7 @@ internal class MediaRoutes(private val engine: MediaEngine) {
             get && seg == listOf("meta") -> {
                 val type = r.query["type"].orEmpty(); val id = r.query["id"].orEmpty()
                 val m = stremio.meta(type, id) ?: return Response.error(404, engine.tr(R.string.err_no_meta))
-                val item = engine.library.find(type, id, m.name, m.year)
-                Response.json(m.json().put("library", JSONObject().put("present", item != null)
-                    .put("episodes", if (item == null || type != "series") JSONArray() else JSONArray(item.videos.keys))))
+                Response.json(m.json())
             }
             get && seg == listOf("streams") -> streams(r)
             post && seg == listOf("download") -> {
@@ -130,6 +128,10 @@ internal class MediaRoutes(private val engine: MediaEngine) {
         val get = r.method == "GET"; val post = r.method == "POST"
         return when {
             get && seg.isEmpty() -> Response.json(libraryJson())
+            get && seg == listOf("item") -> Response.json(itemJson(kind(r.query["type"]), r.query["id"].orEmpty(), r.query["name"].orEmpty(), r.query["year"]?.toIntOrNull()?.takeIf { it > 0 }))
+            get && seg == listOf("known") -> Response.json(JSONObject()
+                .put("have", jsonArray(engine.library.items().mapNotNull { it.imdb }))
+                .put("monitored", jsonArray(engine.movies.ids() + engine.series.ids())))
             get && seg == listOf("log") -> Response.json(JSONObject().put("lines", jsonArray(organizer.log.tail(300))))
             post && seg == listOf("organize") -> {
                 if (r.json().optBoolean("dryRun")) return Response.json(JSONObject().put("plans", JSONArray(engine.organizeNow(true).plans.map { p ->
@@ -147,8 +149,6 @@ internal class MediaRoutes(private val engine: MediaEngine) {
             }
             post && seg.size == 3 && seg[0] == "review" && seg[2] == "ignore" ->
                 if (engine.ignoreReview(seg[1])) Response.ok() else Response.error(404, "That file is no longer waiting")
-            post && seg.size == 3 && seg[0] == "requests" && seg[2] == "remove" ->
-                if (engine.removeRequest(seg[1], r.json().optBoolean("deleteFiles"))) Response.ok() else Response.error(404, "No such download")
             post && seg == listOf("delete") -> r.json().let { b ->
                 Response.json(JSONObject().put("freed", engine.deleteFromLibrary(kind(b.optString("type")), b.optString("id"), b.number("season"), b.number("episode"))))
             }
@@ -165,6 +165,19 @@ internal class MediaRoutes(private val engine: MediaEngine) {
         kind(b.optString("type")), b.optString("name").trim().also { require(it.isNotEmpty()) { "Enter the title" } }, b.optInt("year", 0).takeIf { it in 1870..2200 },
         b.optString("imdb").takeIf { OrganizerCore.IMDB.matches(it) }, b.number("season"), listOfNotNull(b.number("episode")),
     )
+
+    /** What the library holds of one title, file by file. */
+    private fun itemJson(type: String, id: String, name: String, year: Int?): JSONObject {
+        val item = engine.library.find(type, id, name, year) ?: return JSONObject().put("present", false)
+        val files = item.videos.entries.groupBy({ it.value }, { it.key }).map { (f, keys) ->
+            val key = keys.first()
+            JSONObject().put("path", f.path).put("name", f.name).put("size", f.length()).put("quality", MediaNameCore.quality(f.name).label)
+                .put("keys", jsonArray(keys)).put("season", key.substringBefore(':').toIntOrNull() ?: JSONObject.NULL).put("episode", key.substringAfter(':', "").toIntOrNull() ?: JSONObject.NULL)
+                .put("subs", jsonArray(LibraryIndex.subtitles(f).mapNotNull { OrganizerCore.subtitleInfo(it.name, f.name.substringBeforeLast('.')).lang }.distinct()))
+        }
+        return JSONObject().put("present", true).put("id", item.id).put("name", item.name).put("year", item.year ?: 0).put("folder", item.folder.name)
+            .put("size", files.sumOf { it.getLong("size") }).put("files", JSONArray(files.sortedWith(compareBy({ it.optInt("season") }, { it.optInt("episode") }, { it.getString("name") }))))
+    }
 
     private fun libraryJson(): JSONObject {
         val snap = engine.snapshot
@@ -186,7 +199,6 @@ internal class MediaRoutes(private val engine: MediaEngine) {
             .put("hasClient", installed.any { it == "qbittorrent" || it == "aria2" })
             .put("hasJellyfin", "jellyfin" in installed)
             .put("hold", engine.holdReason ?: JSONObject.NULL)
-            .put("addon", JSONObject().put("enabled", cfg.libraryAddon).put("url", engine.addonUrl() ?: JSONObject.NULL))
     }
 
     private companion object {

@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import android.widget.LinearLayout
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -65,19 +66,24 @@ fun MobileUi.poster(url: String?, widthDp: Int, heightDp: Int): ImageView = Imag
 }
 
 /** 1.5 GB, 820 MB. */
-fun sizeText(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1073741824.0)
-    bytes >= 1L shl 20 -> String.format(java.util.Locale.ROOT, "%d MB", bytes shr 20)
-    else -> "$bytes B"
-}
+fun sizeText(bytes: Long): String = DownloadsCore.sizeText(bytes)
 
 /** One poster in a grid: a title or a library item. */
-class GridItem(val title: String, val sub: String?, val poster: String?, val onClick: () -> Unit)
+class GridItem(val title: String, val sub: String?, val poster: String?, val badge: Icon? = null, val badgeText: String? = null, val onClick: () -> Unit)
 
-/** Adds [items] to [parent] as rows of [columns] posters, each with its title under it. */
-fun MobileUi.posterGrid(parent: LinearLayout, items: List<GridItem>, columns: Int = 3) {
+/** Adds [items] to [parent] as rows of posters, each with its title under it: the first [page], and more as asked. */
+fun MobileUi.posterGrid(parent: LinearLayout, items: List<GridItem>, page: Int = 90) {
+    if (items.size > page + page / 3) {
+        posterGrid(parent, items.take(page), page)
+        val more = button(activity.getString(R.string.common_show_more, items.size - page), ButtonKind.Tonal, Icon.ChevronDown) {}
+        more.setOnClickListener { parent.removeView(more); posterGrid(parent, items.drop(page), page) }
+        parent.addView(more, lp(top = Space.LG))
+        return
+    }
     val total = minOf(activity.resources.displayMetrics.widthPixels, dp(720)) - dp(Space.GUTTER) * 2
     val gap = dp(Space.SM)
+    // Three on a phone, more on a tablet or in landscape.
+    val columns = maxOf(3, total / dp(150))
     val cell = (total - gap * (columns - 1)) / columns
     items.chunked(columns).forEach { chunk ->
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -87,12 +93,15 @@ fun MobileUi.posterGrid(parent: LinearLayout, items: List<GridItem>, columns: In
             if (it == null) { row.addView(View(activity), lpCell); continue }
             val box = column().apply {
                 isClickable = true; isFocusable = true
-                contentDescription = it.title
+                contentDescription = listOfNotNull(it.title, it.sub, it.badgeText).joinToString(", ")
                 role(this, "android.widget.Button")
                 setOnClickListener { _ -> it.onClick() }
             }
             val art = poster(it.poster, 1, 1).apply { layoutParams = LinearLayout.LayoutParams(cell, cell * 3 / 2) }
-            box.addView(art)
+            box.addView(if (it.badge == null) art else android.widget.FrameLayout(activity).apply {
+                addView(art, android.widget.FrameLayout.LayoutParams(cell, cell * 3 / 2))
+                addView(iconBadge(it.badge, sizeDp = 28), android.widget.FrameLayout.LayoutParams(dp(28), dp(28), android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = dp(6); marginEnd = dp(6) })
+            })
             box.addView(text(it.title, TypeStyle.BodySmall).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, lp(top = Space.XS))
             it.sub?.let { sub -> box.addView(text(sub, TypeStyle.BodySmall, p.onSurfaceVariant).apply { maxLines = 1; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }) }
             row.addView(box, lpCell)
@@ -107,4 +116,32 @@ fun MobileUi.chooseMonitor(title: String, subtitle: String? = activity.getString
         "missing" to (R.string.series_mode_missing to R.string.series_mode_missing_body), "first" to (R.string.series_mode_first to R.string.series_mode_first_body),
         "none" to (R.string.series_mode_none to R.string.series_mode_none_body))
     choose(title, modes.map { activity.getString(it.second.first) to activity.getString(it.second.second) }, -1, subtitle) { i -> pick(modes[i].first) }
+}
+
+/** Asks which title is meant, by searching the addons: [pick] gets the chosen one. */
+fun MobileUi.pickTitle(type: String, name: String, pick: (StremioCore.MetaPreview) -> Unit) {
+    val screen = activity as MobileActivity
+    val s = sheet(activity.getString(R.string.pick_title), activity.getString(R.string.pick_title_body))
+    val field = field(s.body, activity.getString(R.string.lib_title), name)
+    val results = column()
+    fun search() {
+        val q = field.value.trim(); if (q.isEmpty()) return
+        results.removeAllViews(); results.addView(loading(activity.getString(R.string.discover_searching)))
+        screen.mediaCall("GET", "discover/search", mapOf("q" to q, "type" to type)) { r ->
+            results.removeAllViews()
+            r.onFailure { results.addView(text(it.text(), TypeStyle.BodyMedium, p.error)) }
+            r.onSuccess { o ->
+                val list = StremioCore.parseMetas(JSONObject().put("metas", o.optJSONArray("results") ?: JSONArray())).filter { OrganizerCore.IMDB.matches(it.id) }.take(20)
+                if (list.isEmpty()) { results.addView(text(activity.getString(R.string.discover_nothing, q), TypeStyle.BodyMedium, p.onSurfaceVariant)); return@onSuccess }
+                val g = group(results)
+                for (m in list) g.item(listRow(null, m.name, m.year?.toString(), Trailing.None) { s.close(); pick(m) }.view)
+            }
+        }
+    }
+    field.edit.setSingleLine(); field.edit.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+    field.edit.setOnEditorActionListener { _, _, _ -> search(); true }
+    s.body.addView(button(activity.getString(R.string.discover_search), ButtonKind.Tonal, Icon.Search) { search() }, lp(top = Space.SM))
+    s.body.addView(results, lp(top = Space.SM))
+    s.done(activity.getString(R.string.common_cancel)); s.show()
+    search()
 }

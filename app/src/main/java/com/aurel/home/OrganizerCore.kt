@@ -228,6 +228,9 @@ object OrganizerCore {
     )
     private val LANG_OF = LANGS.flatMap { (code, names) -> names.map { it to code } }.toMap()
 
+    /** Every language known here: its three-letter code and its two-letter one. */
+    val languages: List<Pair<String, String>> = LANGS.map { (code, names) -> code to (names.firstOrNull { it.length == 2 } ?: code) }
+
     /** "ara" from "ar", "Arabic" or "ara"; null if unknown. */
     fun languageCode(s: String): String? = LANG_OF[s.lowercase(Locale.ROOT).trim()]
 

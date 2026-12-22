@@ -9,7 +9,7 @@ class Config(ctx: Context) {
     private val secrets = SecretStore(prefs)
 
     /**
-     * App language: [LocaleCore.SYSTEM] follows the phone, [LocaleCore.ENGLISH] and
+     * App language: [LocaleCore.SYSTEM] follows the phone,
      * [LocaleCore.ENGLISH] and [LocaleCore.ARABIC] pin it. Read by [MobileActivity] before the screen is built.
      */
     var language: String
@@ -214,6 +214,11 @@ class Config(ctx: Context) {
         get() = prefs.getInt("downloads_min_battery", 0)
         set(v) = prefs.edit().putInt("downloads_min_battery", v).apply()
 
+    /** How the Library is sorted: "added", "name" or "year". */
+    var librarySort: String
+        get() = prefs.getString("library_sort", "added")!!
+        set(v) = prefs.edit().putString("library_sort", v).apply()
+
     /** Downloads wait while the battery is too hot. */
     var downloadsPauseHot: Boolean
         get() = prefs.getBoolean("downloads_pause_hot", true)
@@ -291,7 +296,6 @@ class Config(ctx: Context) {
     fun isDisabled(id: String) = prefs.getBoolean("disabled.$id", false)
 
     fun setDisabled(id: String, off: Boolean) = prefs.edit().putBoolean("disabled.$id", off).apply()
-
 
     /** DNS servers for Alpine and apps, comma-separated; empty uses the network's (see [DnsConfig]). */
     var appsDns: String

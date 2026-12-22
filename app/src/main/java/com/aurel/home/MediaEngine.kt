@@ -499,20 +499,17 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         return startDownload(b, best, pack)
     }
 
+    /** What a backup keeps of the monitored titles, by type. */
+    fun backupMonitored(): JSONObject = JSONObject().put("series", series.backup()).put("movies", movies.backup())
+
+    fun restoreMonitored(b: JSONObject): Int =
+        (b.optJSONObject("series")?.let(series::restore) ?: 0) + (b.optJSONObject("movies")?.let(movies::restore) ?: 0)
+
+    /** The free space where shows download to. */
+    fun freeForDownloads(): Long = guard.freeAt(mediaDirs().downloadsShows)
+
     /** How many downloads are running and their total speed, from the last tick. */
     fun downloadSummary(): Pair<Int, Long> = snapshot.filter { !it.complete }.let { it.size to it.sumOf { t -> t.downSpeed } }
-
-    /** Cancels a request, with its torrent and, when asked, its files. */
-    internal fun removeRequest(id: String, deleteFiles: Boolean): Boolean {
-        val req = requestsSnapshot().firstOrNull { it.optString("id") == id } ?: return false
-        val t = torrentFor(req)
-        markRemoved { it.optString("id") == id }
-        if (t != null) {
-            val client = TorrentClients.all(apps, alpine).firstOrNull { it.id == t.client }
-            if (deleteFiles) discard(t, client) else runCatching { client?.remove(t, deleteFiles = false) }
-        }
-        return true
-    }
 
     /** The user took a download off the Downloads screen: it is not a failure, and the same release is not fetched again. */
     private fun removedByUser(client: String, key: String) = markRemoved { it.optString("client") == client && (it.optString("key") == key || it.optString("infoHash").equals(key, true)) }
@@ -588,14 +585,6 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
     }
 
     class ApiError(val status: Int, message: String) : Exception(message)
-
-    // --- library addon -------------------------------------------------------------------
-
-    fun addonUrl(): String? {
-        if (!cfg.libraryAddon) return null
-        val ip = Device.localIps().firstOrNull() ?: return null
-        return "http://$ip:${LibraryAddon.PORT}/${cfg.libraryAddonKey}/manifest.json"
-    }
 
     /** One call of the API (see [MediaRoutes]). */
     fun handle(r: Request, seg: List<String>): Response = routes.handle(r, seg)

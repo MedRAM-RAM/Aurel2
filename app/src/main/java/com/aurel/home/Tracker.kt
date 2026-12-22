@@ -245,6 +245,8 @@ abstract class Tracker(
     /** Searches now what the request [b] names; with no id, everything. Returns how many searches are queued. */
     protected abstract fun searchNow(b: JSONObject): Int
 
+    fun ids(): List<String> = titles().map { it.optString("id") }
+
     fun searchAll(): Int = searchNow(JSONObject()).also { if (it > 0) kick = true }
 
     open fun route(r: Request, seg: List<String>): Response {

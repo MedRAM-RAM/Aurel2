@@ -1,6 +1,5 @@
 package com.aurel.home
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -67,23 +66,33 @@ class DiscoverActivity : MobileActivity() {
         bar = design.column(); page.addView(bar)
         grid = design.column(); page.addView(grid)
         if (savedInstanceState == null) design.enter(page)
+        reload()
+    }
+
+    /** Coming back from the addons, a title or the settings: only what changed there is loaded again. */
+    override fun onResumeUnlocked() {
+        if (mode == 2) reload()
         mediaCall("GET", "discover/catalogs") { r ->
             r.onFailure {
-                catalogs = emptyList()
-                if (mode != 2 && query.isEmpty()) message(it.text())
+                if (catalogs == null) { catalogs = emptyList(); if (mode != 2 && query.isEmpty()) message(it.text()) }
             }
             r.onSuccess { o ->
-                catalogs = o.optJSONArray("catalogs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+                val fresh = o.objects("catalogs")
+                if (fresh.toString() == catalogs?.toString()) return@onSuccess
+                catalogs = fresh; chosen = -1; genre = null
                 if (mode != 2 && query.isEmpty()) reload()
+            }
+        }
+        mediaCall("GET", "library/known") { r ->
+            r.onSuccess { o ->
+                val now = o.strings("have").toSet() to o.strings("monitored").toSet()
+                if (now != known) { known = now; if (items.isNotEmpty()) render() }
             }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // A title page may have saved or removed a title.
-        if (::grid.isInitialized && mode == 2) reload()
-    }
+    /** What is in the library, and what is monitored: marked on the posters. */
+    private var known: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
 
     private fun ofType() = catalogs.orEmpty().filter { it.optString("type") == type }
 
@@ -205,7 +214,8 @@ class DiscoverActivity : MobileActivity() {
             }, design.lp(top = Space.LG))
         } else {
             design.posterGrid(grid, shown.map { m ->
-                GridItem(m.name, m.year?.toString(), m.poster) { open(m) }
+                val badge = when (m.id) { in known.first -> Icon.Check to R.string.title_in_library; in known.second -> Icon.Bookmark to R.string.series_monitored; else -> null }
+                GridItem(m.name, m.year?.toString(), m.poster, badge?.first, badge?.second?.let(::getString)) { openTitle(m.type.ifEmpty { type }, m.id, m.name, m.year ?: 0, m.poster.orEmpty()) }
             })
         }
         if (canLoadMore) grid.addView(design.button(getString(R.string.discover_more), ButtonKind.Tonal, Icon.Plus) { load() }, design.lp(top = Space.LG))
@@ -228,8 +238,4 @@ class DiscoverActivity : MobileActivity() {
 
     private fun mediaCallFor(path: String, query: Map<String, String>): ((Result<JSONObject>) -> Unit) -> Unit =
         { done -> mediaCall("GET", path, query, done = done) }
-
-    private fun open(m: StremioCore.MetaPreview) = startActivity(Intent(this, TitleActivity::class.java)
-        .putExtra("type", m.type.ifEmpty { type }).putExtra("id", m.id).putExtra("name", m.name)
-        .putExtra("year", m.year ?: 0).putExtra("poster", m.poster.orEmpty()))
 }

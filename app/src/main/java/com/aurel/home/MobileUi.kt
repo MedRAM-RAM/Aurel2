@@ -1189,6 +1189,7 @@ open class MobileActivity : Activity() {
         appearance = cfg.appearance
         dynamic = cfg.dynamicColor
         language = cfg.language
+        Stremio.keepCopies(this)
         setTheme(if (MobileUi.dark(this)) R.style.AppThemeDark else R.style.AppTheme)
         super.onCreate(savedInstanceState)
         design = MobileUi(this)

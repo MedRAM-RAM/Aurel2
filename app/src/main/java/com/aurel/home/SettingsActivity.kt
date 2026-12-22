@@ -36,15 +36,22 @@ class SettingsActivity : MobileActivity() {
         val page = design.page(SettingsActivity::class.java, getString(R.string.nav_settings))
         if (intent.getBooleanExtra("updates", false)) page.post { updateSheet() }
 
+        fun open(g: MobileUi.GroupLayout, icon: Icon, title: Int, body: Int, to: Intent) = g.item(design.listRow(icon, getString(title), getString(body)) { startActivity(to) }.view)
         val media = design.group(page, getString(R.string.settings_media))
-        media.item(design.listRow(Icon.Video, getString(R.string.org_title), getString(R.string.org_body)) { startActivity(Intent(this, OrganizerActivity::class.java)) }.view)
-        media.item(design.listRow(Icon.Plug, getString(R.string.addons_title), getString(R.string.settings_addons_body)) { startActivity(Intent(this, AddonsActivity::class.java)) }.view)
-        media.item(design.listRow(Icon.Heart, getString(R.string.trakt_title), getString(R.string.settings_trakt_body)) { startActivity(Intent(this, TraktActivity::class.java)) }.view)
-        media.item(design.listRow(Icon.Apps, getString(R.string.nav_apps), getString(R.string.settings_apps_body)) { startActivity(Intent(this, AppsActivity::class.java)) }.view)
+        for ((icon, section, body) in listOf(
+            Triple(Icon.Video, MediaSettingsActivity.QUALITY, R.string.set_quality_body), Triple(Icon.Folder, MediaSettingsActivity.LIBRARY, R.string.set_library_body),
+            Triple(Icon.Download, MediaSettingsActivity.DOWNLOADS, R.string.set_downloads_body), Triple(Icon.Globe, MediaSettingsActivity.SUBTITLES, R.string.set_subtitles_body),
+            Triple(Icon.Play, MediaSettingsActivity.DEVICES, R.string.set_devices_body),
+        )) open(media, icon, MediaSettingsActivity.titleOf(section), body, MediaSettingsActivity.intent(this, section))
 
-        // Language (applies to the app)
-        val language = design.group(page, getString(R.string.settings_language))
-        language.item(design.listRow(Icon.Globe, getString(R.string.settings_language),
+        val sources = design.group(page, getString(R.string.settings_services))
+        open(sources, Icon.Plug, R.string.addons_title, R.string.settings_addons_body, Intent(this, AddonsActivity::class.java))
+        open(sources, Icon.Heart, R.string.trakt_title, R.string.settings_trakt_body, Intent(this, TraktActivity::class.java))
+        open(sources, Icon.Apps, R.string.nav_apps, R.string.settings_apps_body, Intent(this, AppsActivity::class.java))
+
+        // Display
+        val look = design.group(page, getString(R.string.settings_display))
+        look.item(design.listRow(Icon.Globe, getString(R.string.settings_language),
             getString(R.string.settings_language_body), value = languageName(cfg.language)) {
             val values = LocaleCore.offered
             val follows = if (LocaleCore.pinned(cfg.language)) null else
@@ -55,9 +62,6 @@ class SettingsActivity : MobileActivity() {
                 ui.postDelayed({ recreate() }, 180)
             }
         }.view)
-
-        // Display
-        val look = design.group(page, getString(R.string.settings_display))
         look.item(design.column().apply {
             setPadding(design.dp(Space.MD), design.dp(Space.SM), design.dp(Space.MD), design.dp(Space.SM))
             val head = design.row()
@@ -77,37 +81,10 @@ class SettingsActivity : MobileActivity() {
             cfg.dynamicColor = it; ui.postDelayed({ recreate() }, 250)
         }.view)
 
-        // Server
-        val server = design.group(page, getString(R.string.settings_server))
+        // The server on this phone: when it runs, what Android lets it do
+        val phone = design.group(page, getString(R.string.settings_server))
         autostart = design.switchRow(Icon.Power, getString(R.string.settings_start_on_boot), getString(R.string.settings_start_on_boot_body), cfg.autostart) { cfg.autostart = it }
-        server.item(autostart.view)
-
-        // Services & connections
-        val services = design.group(page, getString(R.string.settings_services), getString(R.string.settings_services_body))
-        dns = design.listRow(Icon.Server, getString(R.string.settings_dns), getString(R.string.settings_dns_body)) { editDns() }
-        services.item(dns.view)
-
-        // App lock
-        val security = design.group(page, getString(R.string.settings_app_lock), getString(R.string.settings_app_lock_body))
-        lock = design.switchRow(Icon.Lock, getString(R.string.settings_pin_lock), getString(R.string.settings_pin_lock_body), AppLock.enabled(this)) { on -> if (on) setPin(change = false) else removePin() }
-        security.item(lock.view)
-        changePin = design.listRow(Icon.Key, getString(R.string.settings_change_pin), null) { setPin(change = true) }
-        security.item(changePin.view)
-        if (AppLock.biometricAvailable(this)) {
-            biometric = design.switchRow(Icon.Fingerprint, getString(R.string.settings_biometric), getString(R.string.settings_biometric_body), AppLock.biometricEnabled(this)) {
-                AppLock.setBiometricEnabled(this, it)
-            }.also { security.item(it.view) }
-        }
-        lockAfter = design.listRow(Icon.Clock, getString(R.string.settings_lock_after), getString(R.string.settings_lock_after_body)) {
-            val current = lockTimes.indexOf(AppLock.timeoutSeconds(this))
-            design.choose(getString(R.string.settings_lock_after), lockTimes.map { lockLabel(it) to null }, current) { i ->
-                AppLock.setTimeoutSeconds(this, lockTimes[i]); bind()
-            }
-        }
-        security.item(lockAfter.view)
-
-        // Phone & permissions
-        val phone = design.group(page, getString(R.string.settings_phone))
+        phone.item(autostart.view)
         background = design.listRow(Icon.Bolt, getString(R.string.settings_background), "") {
             val pm = getSystemService(PowerManager::class.java)
             val intent = if (pm.isIgnoringBatteryOptimizations(packageName)) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -129,6 +106,27 @@ class SettingsActivity : MobileActivity() {
             }, design.lp(top = Space.SM))
             s.done(); s.show()
         }.view)
+        dns = design.listRow(Icon.Server, getString(R.string.settings_dns), getString(R.string.settings_dns_body)) { editDns() }
+        phone.item(dns.view)
+
+        // App lock
+        val security = design.group(page, getString(R.string.settings_app_lock), getString(R.string.settings_app_lock_body))
+        lock = design.switchRow(Icon.Lock, getString(R.string.settings_pin_lock), getString(R.string.settings_pin_lock_body), AppLock.enabled(this)) { on -> if (on) setPin(change = false) else removePin() }
+        security.item(lock.view)
+        changePin = design.listRow(Icon.Key, getString(R.string.settings_change_pin), null) { setPin(change = true) }
+        security.item(changePin.view)
+        if (AppLock.biometricAvailable(this)) {
+            biometric = design.switchRow(Icon.Fingerprint, getString(R.string.settings_biometric), getString(R.string.settings_biometric_body), AppLock.biometricEnabled(this)) {
+                AppLock.setBiometricEnabled(this, it)
+            }.also { security.item(it.view) }
+        }
+        lockAfter = design.listRow(Icon.Clock, getString(R.string.settings_lock_after), getString(R.string.settings_lock_after_body)) {
+            val current = lockTimes.indexOf(AppLock.timeoutSeconds(this))
+            design.choose(getString(R.string.settings_lock_after), lockTimes.map { lockLabel(it) to null }, current) { i ->
+                AppLock.setTimeoutSeconds(this, lockTimes[i]); bind()
+            }
+        }
+        security.item(lockAfter.view)
 
         // Backup
         val backup = design.group(page, getString(R.string.backup_title))
@@ -140,15 +138,11 @@ class SettingsActivity : MobileActivity() {
             @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), BACKUP_RESTORE)
         }.view)
 
-        // Feedback
-        val feedback = design.group(page, getString(R.string.feedback_title))
-        for ((idea, label) in listOf(true to R.string.feedback_idea, false to R.string.feedback_problem)) {
-            feedback.item(design.listRow(if (idea) Icon.Chat else Icon.Flag, getString(label), getString(R.string.feedback_body), Trailing.External) { sendFeedback(idea) }.view)
-        }
-
         // About
         val about = design.group(page, getString(R.string.settings_about))
         about.item(design.listRow(Icon.Download, getString(R.string.settings_updates), getString(R.string.settings_updates_body)) { updateSheet() }.view)
+        for ((idea, label) in listOf(true to R.string.feedback_idea, false to R.string.feedback_problem))
+            about.item(design.listRow(if (idea) Icon.Chat else Icon.Flag, getString(label), getString(R.string.feedback_body), Trailing.External) { sendFeedback(idea) }.view)
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         page.addView(design.text(getString(R.string.settings_version, version), TypeStyle.BodySmall, p.onSurfaceVariant).apply {
             gravity = android.view.Gravity.CENTER
@@ -360,7 +354,6 @@ class SettingsActivity : MobileActivity() {
 
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy() }
 
-
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
@@ -368,21 +361,20 @@ class SettingsActivity : MobileActivity() {
         if (resultCode != RESULT_OK) return
         when (requestCode) {
             BACKUP_SAVE -> background({
-                val addons = MediaHost.call(this, "GET", "discover/addons").optJSONArray("addons")
-                val list = addons?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+                val list = MediaHost.call(this, "GET", "discover/addons").objects("addons")
                     .map { BackupCore.Addon(it.optString("url"), it.optBoolean("enabled", true)) }
                 val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-                val text = BackupCore.export(cfg.backupValues(), list, version, System.currentTimeMillis())
+                val text = BackupCore.export(cfg.backupValues(), list, version, System.currentTimeMillis(), MediaHost.engine(this).backupMonitored())
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Could not write the file")
             }) { r -> design.snackbar(if (r.isSuccess) getString(R.string.backup_saved) else r.exceptionOrNull()!!.text(), long = r.isFailure) }
             BACKUP_RESTORE -> background({
-                val bytes = contentResolver.openInputStream(uri)?.use { ImportCore.read(it, 1 shl 20) }
+                val bytes = contentResolver.openInputStream(uri)?.use { ImportCore.read(it, 16 shl 20) }
                     ?: error(getString(R.string.backup_bad_file))
                 val restored = BackupCore.parse(String(bytes))
-                cfg.restore(restored.prefs)
+                // A folder of another phone, or of a drive that isn't here, is left out.
+                cfg.restore(restored.prefs.filter { (k, v) -> !k.startsWith("folder.") || java.io.File(v as String).let { it.isAbsolute && (it.isDirectory || it.mkdirs()) && it.canWrite() } })
                 UpdateJobService.schedule(this)
-                val have = MediaHost.call(this, "GET", "discover/addons").optJSONArray("addons")
-                    ?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("url") } }.orEmpty().toSet()
+                val have = MediaHost.call(this, "GET", "discover/addons").objects("addons").map { it.optString("url") }.toSet()
                 var failed = 0
                 for (a in restored.addons) {
                     runCatching {
@@ -390,6 +382,8 @@ class SettingsActivity : MobileActivity() {
                         MediaHost.call(this, "POST", "discover/addons/toggle", body = JSONObject().put("url", a.url).put("enabled", a.enabled))
                     }.onFailure { failed++ }
                 }
+                MediaHost.engine(this).restoreMonitored(restored.monitored)
+                if (ServerService.running) ServerService.restart(this)
                 failed
             }) { r ->
                 r.onFailure { design.snackbar(it.text(), long = true) }
