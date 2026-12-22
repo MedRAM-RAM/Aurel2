@@ -88,9 +88,19 @@
             android:label="@string/dl_details" android:parentActivityName=".DownloadsActivity" />
         <activity android:name=".OrganizerActivity" android:exported="false"
             android:label="@string/org_title" android:parentActivityName=".SettingsActivity" />
-        <activity android:name=".AddonsActivity" android:exported="false"
-            android:label="@string/addons_title" android:parentActivityName=".SettingsActivity" />
-        <activity android:name=".SeriesActivity" android:exported="false"
+        <activity android:name=".MediaSettingsActivity" android:exported="false" android:parentActivityName=".SettingsActivity" />
+        <activity android:name=".AddonsActivity" android:exported="true"
+            android:label="@string/addons_title" android:parentActivityName=".SettingsActivity" android:launchMode="singleTop">
+            <!-- "Install" links on addon pages. The address is only shown; the user adds it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="stremio" />
+                <data android:scheme="nuvio" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".MonitoredActivity" android:exported="false"
             android:label="@string/series_title" android:parentActivityName=".LibraryActivity" />
         <activity android:name=".TitleActivity" android:exported="false"
             android:label="@string/nav_discover" android:parentActivityName=".DiscoverActivity" />
@@ -126,6 +136,8 @@
             android:label="@string/label_lock" android:launchMode="singleTop"
             android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"
             android:enableOnBackInvokedCallback="true" />
+
+        <provider android:name=".VideoProvider" android:authorities="${applicationId}.video" android:exported="false" android:grantUriPermissions="true" />
 
         <service
             android:name=".ServerService"

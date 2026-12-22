@@ -69,5 +69,7 @@ internal fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> (0 until 
 /** The array field, made when missing: only for a private copy. */
 internal fun JSONObject.array(key: String): JSONArray = optJSONArray(key) ?: JSONArray().also { put(key, it) }
 /** A string field, or null when it is missing, empty or JSON null. */
+internal fun JSONObject.strings(key: String): List<String> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+
 internal fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 internal fun JSONObject.drop(vararg keys: String): JSONObject { keys.forEach { remove(it) }; return this }
