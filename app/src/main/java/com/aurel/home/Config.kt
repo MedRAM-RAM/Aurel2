@@ -214,6 +214,11 @@ class Config(ctx: Context) {
         get() = prefs.getInt("downloads_min_battery", 0)
         set(v) = prefs.edit().putInt("downloads_min_battery", v).apply()
 
+    /** The first steps on the Overview were hidden by the user, or are all done. */
+    var stepsDone: Boolean
+        get() = prefs.getBoolean("steps_done", false)
+        set(v) = prefs.edit().putBoolean("steps_done", v).apply()
+
     /** How the Library is sorted: "added", "name" or "year". */
     var librarySort: String
         get() = prefs.getString("library_sort", "added")!!
@@ -284,13 +289,8 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("autostart", true)
         set(v) = prefs.edit().putBoolean("autostart", v).apply()
 
-    /** Host folder for an app's bulk data, or null to keep it inside Alpine. */
-    fun storageDir(app: AppDef): String? = prefs.getString("storage.${app.storageKey}", null)
-
-    fun setStorageDir(app: AppDef, dir: String?) =
-        prefs.edit().apply {
-            if (dir == null) remove("storage.${app.storageKey}") else putString("storage.${app.storageKey}", dir)
-        }.apply()
+    /** The media folder picked before 1.4.0, or null. */
+    val oldMediaFolder: String? get() = prefs.getString("storage.Media", null)
 
     /** Installed apps the user switched off; they stay installed but don't run. */
     fun isDisabled(id: String) = prefs.getBoolean("disabled.$id", false)

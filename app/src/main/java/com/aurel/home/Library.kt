@@ -54,7 +54,7 @@ class Library(private val dirs: () -> MediaDirs) {
     fun rename(item: LibraryIndex.Item, id: OrganizerCore.Identity): File {
         val to = File(item.folder.parentFile, OrganizerCore.folderName(id))
         if (to == item.folder) return to
-        if (to.exists()) throw IOException("${to.name} is already in the library")
+        if (to.exists()) throw Told(R.string.err_in_library, to.name)
         if (!item.folder.renameTo(to)) throw IOException("Could not rename ${item.folder.name}")
         changed()
         return to

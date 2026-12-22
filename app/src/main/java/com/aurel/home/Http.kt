@@ -26,19 +26,7 @@ class Request(
     /** Request body, read on demand so uploads can stream it with [bodyTo] instead. */
     private val input: InputStream,
     val length: Long,
-    val remote: String,
 ) {
-    /**
-     * Who to rate-limit and log: the socket's address, unless that is loopback and the request
-     * came through the Cloudflare tunnel, which names the real visitor in Cf-Connecting-Ip.
-     * Otherwise everyone arriving through the tunnel would share one lockout.
-     */
-    val client: String by lazy {
-        val local = remote == "127.0.0.1" || remote == "::1" || remote == "0:0:0:0:0:0:0:1" || remote.startsWith("::ffff:127.")
-        val forwarded = headers["cf-connecting-ip"]?.trim().orEmpty()
-        if (local && forwarded.length in 2..45 && forwarded.all { it.isLetterOrDigit() || it == '.' || it == ':' }) forwarded else remote
-    }
-
     private var consumed = false
 
     val body: ByteArray by lazy {
@@ -153,7 +141,7 @@ class Http(
         client.soTimeout = 8_000
         val input = BufferedInputStream(client.getInputStream())
         val response = try {
-            val request = read(input, client.inetAddress.hostAddress.orEmpty())
+            val request = read(input)
                 ?: return@use
             client.soTimeout = 30_000
             try {
@@ -176,7 +164,7 @@ class Http(
         }
     }
 
-    internal fun read(input: InputStream, remote: String): Request? {
+    internal fun read(input: InputStream): Request? {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
         val requestLine = readLine(input, deadline) ?: return null
         val parts = requestLine.split(' ')
@@ -206,7 +194,7 @@ class Http(
         val query = target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
             decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
         }
-        return Request(parts[0], path, query, headers, input, length, remote)
+        return Request(parts[0], path, query, headers, input, length)
     }
 
     private fun readLine(input: InputStream, deadline: Long): String? {

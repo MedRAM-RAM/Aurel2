@@ -89,11 +89,11 @@ class MovieTracker(engine: MediaEngine, cfg: Config, stremio: Stremio, organizer
     // --- adding, changing -------------------------------------------------------------------------
 
     override fun add(id: String, name: String, year: Int?, poster: String?, monitor: String, silent: Boolean) {
-        require(OrganizerCore.IMDB.matches(id)) { "Only titles with an IMDb id can be monitored" }
+        if (!OrganizerCore.IMDB.matches(id)) throw Told(R.string.err_no_imdb)
         val now = System.currentTimeMillis()
         // An addon that is down for a moment must not refuse the movie: its details are read again on the next pass.
         val meta = runCatching { stremio.meta(type, id, fresh = true) }.getOrNull()
-        require(meta != null || name.isNotBlank()) { "No addon knows this movie" }
+        if (meta == null && name.isBlank()) throw Told(R.string.err_no_meta)
         edit { root ->
             if (root.find(id) != null) return@edit
             val t = JSONObject().put("id", id).put("name", name).put("year", year ?: 0).put("poster", poster ?: "")

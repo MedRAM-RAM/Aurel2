@@ -19,14 +19,14 @@ import java.util.concurrent.TimeUnit
 class MediaEngine(private val ctx: Context, private val paths: Paths, internal val apps: Apps, internal val alpine: Alpine) {
     internal val cfg = Config(ctx)
     val stremio = Stremio(paths)
-    private val folders = MediaFolders(ctx, cfg, apps, alpine)
+    private val folders = MediaFolders(ctx, cfg, alpine)
     val library = Library(::mediaDirs)
     val organizer = Organizer(paths, cfg, stremio, ::mediaDirs)
     /** Monitored series and movies: they find and download what is missing on their own. */
     val series = SeriesTracker(this, cfg, stremio, organizer, paths)
     val movies = MovieTracker(this, cfg, stremio, organizer, paths)
     /** The download manager's engine calls (the Downloads screens run them off the UI thread). */
-    val downloads by lazy { DownloadHub(apps, alpine, cfg, { File(host(it)) }, ::removedByUser) }
+    val downloads by lazy { DownloadHub(apps, alpine, cfg, { File(host(it)) }, ::removedByUser, ::say) }
     private val routes = MediaRoutes(this)
     private val requests = JsonFile.of(File(paths.root, "requests.json"))
     private val subtitles = JsonFile.of(File(paths.root, "subtitles.json"))
@@ -54,6 +54,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
 
     /** A text in the app's language: messages the engine gives to screens and notifications. */
     internal fun tr(id: Int, vararg args: Any): String = AppLocale.wrap(ctx, cfg.language).getString(id, *args)
+
+    /** An error in the app's language where it has a text for it. */
+    internal fun say(e: Throwable): String = if (e is Told) tr(e.text, *e.args) else e.message ?: e.javaClass.simpleName
 
     /** Why downloads wait ("wifi", "battery", "heat"), or null. */
     val holdReason: String? get() = guard.reason
@@ -92,7 +95,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
     fun stop() {
         scrobbler.stop()
         ticker?.shutdownNow(); ticker = null
-        work.shutdownNow(); series.stop(); movies.stop()
+        work.shutdownNow(); filing.shutdownNow(); series.stop(); movies.stop()
     }
 
     /** The media folders: Downloads/Movies and Downloads/Shows while torrents run, Movies and Shows once filed (see [MediaDirs]). */
@@ -183,11 +186,19 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         val newlyComplete = follow(all, clients, online, now)
         series.tick(now); movies.tick(now)
         housekeeping(now)
-        if (organizePending || (cfg.organizeAuto && (newlyComplete || now - lastAuto > 10 * 60_000))) {
-            organizePending = false; lastAuto = now
-            organizeNow(false)
+        if (newlyComplete && cfg.organizeAuto) organizePending = true
+        if (!organizing && (organizePending || (cfg.organizeAuto && now - lastAuto > 10 * 60_000))) {
+            organizePending = false; lastAuto = now; organizing = true
+            // On a thread of its own: copying a season to a card takes minutes, and downloads must be watched meanwhile.
+            filing.execute { try { organizeNow(false) } catch (e: Exception) { organizer.log.add("Organizing failed: ${e.message}") } finally { organizing = false } }
         }
     }
+
+    private val filing = Executors.newSingleThreadExecutor()
+    @Volatile private var organizing = false
+
+    /** The phone is online again, or on another network: what failed without it is tried again now. */
+    fun online() { Stremio.forgive(); series.wake(); movies.wake() }
 
     private var lastTrakt = 0L
     private var lastSubtitles = 0L
@@ -227,7 +238,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
                 }
                 if (t == null) {
                     // Finished, then taken out of the client by hand before it was filed: its files are found like any others.
-                    if (state == "downloaded" && req.optString("client") in online && now - req.optLong("updated") > 30 * 60_000) req.put("state", "removed").put("updated", now)
+                    if (state == "downloaded" && !organizing && req.optString("client") in online && now - req.optLong("updated") > 30 * 60_000) req.put("state", "removed").put("updated", now)
                     continue
                 }
                 if (req.has("fileIdx") && !req.optBoolean("selected") && t.hasMetadata) {
@@ -504,6 +515,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
 
     fun restoreMonitored(b: JSONObject): Int =
         (b.optJSONObject("series")?.let(series::restore) ?: 0) + (b.optJSONObject("movies")?.let(movies::restore) ?: 0)
+
+    /** Whether an enabled addon gives streams. */
+    fun hasSource(): Boolean = stremio.hasStreams()
 
     /** The free space where shows download to. */
     fun freeForDownloads(): Long = guard.freeAt(mediaDirs().downloadsShows)

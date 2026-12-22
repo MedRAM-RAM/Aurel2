@@ -11,11 +11,13 @@ import java.io.FileWriter
 /**
  * Runs each [Spec] on its own thread and restarts it with exponential backoff when it exits.
  *
+ * [onTrouble] is told once (name, last error) when one keeps failing right after it starts.
+ *
  * Every daemon starts in its own session (setsid), and stops are sent to that whole process
  * group. Signalling only the direct child isn't enough: proot ignores SIGTERM, and killing it
  * orphans the program it was tracing.
  */
-class Supervisor(private val paths: Paths, specs: List<Spec>) {
+class Supervisor(private val paths: Paths, specs: List<Spec>, private val onTrouble: (String, String) -> Unit = { _, _ -> }) {
     enum class State { STARTING, RUNNING, BACKOFF, STOPPED }
 
     val daemons = specs.map { Daemon(it) }
@@ -75,6 +77,7 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
 
         private fun loop() {
             var backoff = MIN_BACKOFF_MS
+            var quick = 0
             while (!stopping) {
                 val t0 = SystemClock.elapsedRealtime()
                 val rc = try {
@@ -89,8 +92,9 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
                     backoff = MIN_BACKOFF_MS
                     continue
                 }
-                if (SystemClock.elapsedRealtime() - t0 > STABLE_MS) backoff = MIN_BACKOFF_MS
+                if (SystemClock.elapsedRealtime() - t0 > STABLE_MS) { backoff = MIN_BACKOFF_MS; quick = 0 }
                 restarts++
+                if (++quick == TROUBLE) onTrouble(spec.name, lastError())
                 state = State.BACKOFF
                 log.add("! exited with $rc, restarting in ${backoff / 1000}s")
                 try {
@@ -101,6 +105,12 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
                 backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
             state = State.STOPPED
+        }
+
+        /** The most telling recent line of its output. */
+        fun lastError(): String {
+            val lines = log.tail(40).filterNot { it.startsWith("! ") || it.startsWith("proot ") || it.startsWith("   at ") }
+            return lines.lastOrNull { ERROR.containsMatchIn(it) } ?: lines.lastOrNull().orEmpty()
         }
 
         private fun runOnce(): Int {
@@ -149,6 +159,10 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
 
         private fun pidOf(p: Process) = PID.find(p.toString())?.groupValues?.get(1)?.toInt() ?: 0
 
+        private val ERROR = Regex("error|exception|fatal|failed|insufficient|denied", RegexOption.IGNORE_CASE)
+
+        /** Failures in a row, each within [STABLE_MS] of its start, that count as trouble. */
+        private const val TROUBLE = 5
         private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val STABLE_MS = 60_000L

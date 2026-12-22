@@ -33,6 +33,6 @@ class LibraryTest {
         val dir = library.rename(wrong, Identity("movie", "Arrival", 2016, "tt2543164"))
         assertEquals("Arrival (2016) [imdbid-tt2543164]", dir.name)
         assertEquals("Arrival", library.find("movie", "tt2543164")!!.name)
-        assertThrows(IOException::class.java) { library.rename(library.find("movie", "tt2543164")!!, Identity("movie", "Heat", 1995, "tt0113277")) }
+        assertThrows(Told::class.java) { library.rename(library.find("movie", "tt2543164")!!, Identity("movie", "Heat", 1995, "tt0113277")) }
     }
 }

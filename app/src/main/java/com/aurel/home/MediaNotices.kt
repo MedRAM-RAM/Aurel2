@@ -42,11 +42,14 @@ class MediaNotices(private val ctx: Context, private val cfg: Config) {
 
     fun lowSpace(folder: String, free: String) = post(ID_SPACE, strings.getString(R.string.notice_space), strings.getString(R.string.notice_space_body, folder, free), DownloadsActivity::class.java)
 
+    fun trouble(app: String, reason: String) = post(ID_TROUBLE + (app.hashCode() and 0xff), strings.getString(R.string.notice_trouble, app), reason, AppsActivity::class.java)
+
     fun error(text: String) = post(ID_ERROR, strings.getString(R.string.notice_error), text, OrganizerActivity::class.java)
 
     companion object {
         private const val CHANNEL = "media"
         private const val ID_FILED = 7101
+        private const val ID_TROUBLE = 7200
         private const val ID_REVIEW = 7102
         private const val ID_SPACE = 7103
         private const val ID_ERROR = 7104

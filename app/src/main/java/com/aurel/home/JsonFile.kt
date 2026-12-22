@@ -73,3 +73,6 @@ internal fun JSONObject.strings(key: String): List<String> = optJSONArray(key)?.
 
 internal fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 internal fun JSONObject.drop(vararg keys: String): JSONObject { keys.forEach { remove(it) }; return this }
+
+/** An error the user can do something about: [text] is the string to show, in the app's language. */
+class Told(val text: Int, vararg val args: Any) : IllegalArgumentException("Told $text")

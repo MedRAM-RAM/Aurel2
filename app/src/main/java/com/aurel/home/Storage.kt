@@ -84,13 +84,5 @@ object Storage {
         }
     }
 
-    /** The folder [app] would use on [volume]. */
-    fun folderOn(volume: Volume, app: AppDef) =
-        if (volume.appDirOnly) File(volume.appDir, app.storageFolder)
-        else File(volume.root, "Aurel/${app.storageFolder}")
-
-    /** Whether using [volume] needs [requestAccess] first. */
-    fun needsAccess(volume: Volume) = !volume.appDirOnly
-
     const val REQUEST_CODE = 42
 }

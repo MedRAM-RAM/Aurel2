@@ -145,3 +145,19 @@ fun MobileUi.pickTitle(type: String, name: String, pick: (StremioCore.MetaPrevie
     s.done(activity.getString(R.string.common_cancel)); s.show()
     search()
 }
+
+/** The state of a program Aurel runs, in words. */
+fun android.content.Context.stateOf(d: Supervisor.Daemon): Pair<String, Tone> = when (d.state) {
+    Supervisor.State.RUNNING -> getString(R.string.state_running) to Tone.Success
+    Supervisor.State.STARTING -> getString(R.string.state_starting) to Tone.Primary
+    Supervisor.State.STOPPED -> getString(R.string.state_stopped) to Tone.Neutral
+    Supervisor.State.BACKOFF -> getString(R.string.state_retrying) to Tone.Error
+}
+
+/** Output of a program or a job, as it is. */
+fun MobileUi.logBox(output: String) = text(output, TypeStyle.BodySmall, p.onSurfaceVariant).apply {
+    typeface = android.graphics.Typeface.MONOSPACE; textSize = 11.5f; setTextIsSelectable(true)
+    textDirection = View.TEXT_DIRECTION_LTR
+    background = shape(p.surfaceHighest, Shape.MD)
+    setPadding(dp(Space.MD), dp(Space.MD), dp(Space.MD), dp(Space.MD))
+}

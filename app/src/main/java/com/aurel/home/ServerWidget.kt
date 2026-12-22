@@ -28,7 +28,10 @@ class ServerWidget : AppWidgetProvider() {
             update(ctx, manager, ids)
         }
 
-        private fun describe(ctx: Context): String {
+        private fun strings(ctx: Context) = AppLocale.wrap(ctx, Config(ctx).language)
+
+        private fun describe(context: Context): String {
+            val ctx = strings(context)
             val engine = MediaHost.instance?.engine
             val (n, speed) = engine?.downloadSummary() ?: (0 to 0L)
             return if (!ServerService.running) ctx.getString(R.string.widget_stopped)
@@ -38,7 +41,7 @@ class ServerWidget : AppWidgetProvider() {
 
         private fun update(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
             val views = RemoteViews(ctx.packageName, R.layout.widget_server)
-            views.setTextViewText(R.id.widget_state, ctx.getString(if (ServerService.running) R.string.widget_running else R.string.widget_stopped_title))
+            views.setTextViewText(R.id.widget_state, strings(ctx).getString(if (ServerService.running) R.string.widget_running else R.string.widget_stopped_title))
             views.setTextViewText(R.id.widget_line, describe(ctx))
             val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_root, open)

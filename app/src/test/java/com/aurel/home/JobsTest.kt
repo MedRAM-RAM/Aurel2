@@ -10,7 +10,7 @@ class JobsTest {
     }
 
     @Test fun lifecycleTracksBeginStepLineAndFinish() {
-        Jobs.begin("Updating 2 apps")
+        Jobs.begin("Updating 2 apps", listOf("x"))
         assertTrue(Jobs.running)
         assertEquals("Updating 2 apps", Jobs.title)
         assertNull(Jobs.error)
@@ -29,7 +29,7 @@ class JobsTest {
             tail,
         )
 
-        Jobs.begin("Updating (2/2): Home Assistant")
+        Jobs.begin("Updating (2/2): Home Assistant", listOf("x"))
         Jobs.finish("Updated 1 of 2 apps; failed: Home Assistant (timeout)")
         assertFalse(Jobs.running)
         assertEquals("Updated 1 of 2 apps; failed: Home Assistant (timeout)", Jobs.error)

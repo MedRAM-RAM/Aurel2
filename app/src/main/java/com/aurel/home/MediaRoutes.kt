@@ -13,6 +13,8 @@ internal class MediaRoutes(private val engine: MediaEngine) {
         route(r, seg)
     } catch (e: MediaEngine.ApiError) {
         Response.error(e.status, e.message ?: "failed")
+    } catch (e: Told) {
+        Response.error(400, engine.say(e))
     } catch (e: IllegalArgumentException) {
         Response.error(400, e.message ?: "invalid request")
     } catch (e: java.net.UnknownHostException) {
@@ -148,7 +150,7 @@ internal class MediaRoutes(private val engine: MediaEngine) {
                 Response.json(JSONObject().put("destination", engine.resolveReview(seg[1], id, b.optBoolean("replace"))))
             }
             post && seg.size == 3 && seg[0] == "review" && seg[2] == "ignore" ->
-                if (engine.ignoreReview(seg[1])) Response.ok() else Response.error(404, "That file is no longer waiting")
+                if (engine.ignoreReview(seg[1])) Response.ok() else throw Told(R.string.err_not_waiting)
             post && seg == listOf("delete") -> r.json().let { b ->
                 Response.json(JSONObject().put("freed", engine.deleteFromLibrary(kind(b.optString("type")), b.optString("id"), b.number("season"), b.number("episode"))))
             }
@@ -162,7 +164,7 @@ internal class MediaRoutes(private val engine: MediaEngine) {
     }
 
     private fun identity(b: JSONObject) = OrganizerCore.Identity(
-        kind(b.optString("type")), b.optString("name").trim().also { require(it.isNotEmpty()) { "Enter the title" } }, b.optInt("year", 0).takeIf { it in 1870..2200 },
+        kind(b.optString("type")), b.optString("name").trim().ifEmpty { throw Told(R.string.lib_title_missing) }, b.optInt("year", 0).takeIf { it in 1870..2200 },
         b.optString("imdb").takeIf { OrganizerCore.IMDB.matches(it) }, b.number("season"), listOfNotNull(b.number("episode")),
     )
 

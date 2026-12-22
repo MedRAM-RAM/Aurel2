@@ -3,7 +3,6 @@ package com.aurel.home
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -28,8 +27,6 @@ class MainActivity : MobileActivity() {
     private lateinit var phone: TextView
     private lateinit var summary: TextView
     private lateinit var toggle: UiButton
-    private val heroTexts = mutableListOf<TextView>()
-    private val heroIcons = mutableListOf<IconView>()
     private var heroOnline: Boolean? = null
 
     // Vitals
@@ -46,7 +43,7 @@ class MainActivity : MobileActivity() {
     private lateinit var servicesEmpty: View
     private val serviceRows = linkedMapOf<String, Pair<MobileUi.ListRow, MobileUi.Pill>>()
 
-
+    private lateinit var steps: LinearLayout
     private lateinit var downloadsBanner: MobileUi.Banner
     private var downloadsTick = 0
 
@@ -69,6 +66,8 @@ class MainActivity : MobileActivity() {
         runCatching { UpdateJobService.schedule(this) }
         val page = design.page(MainActivity::class.java, getString(R.string.nav_overview), maxWidth = 1040)
         page.addView(buildHero())
+
+        steps = design.column(); page.addView(steps)
 
         heat = design.banner(Tone.Warning, Icon.Thermometer, getString(R.string.home_warm_title),
             getString(R.string.home_warm_body))
@@ -112,7 +111,9 @@ class MainActivity : MobileActivity() {
             val s = runCatching { MediaHost.engine(this).downloads.snapshot() }.getOrNull() ?: return@execute
             val n = s.items.count { it.state == DownloadsCore.State.ACTIVE || it.state == DownloadsCore.State.METADATA }
             runOnUiThread {
-                if (n > 0) { downloadsBanner.set(Tone.Primary, Icon.Download, getString(R.string.dl_overview_card, n, DownloadsCore.speedText(s.down)), null); downloadsBanner.view.visibility = View.VISIBLE }
+                val hold = MediaHost.engine(this).holdReason
+                if (hold != null) { downloadsBanner.set(Tone.Warning, Icon.Pause, getString(holdText(hold)), null); downloadsBanner.view.visibility = View.VISIBLE }
+                else if (n > 0) { downloadsBanner.set(Tone.Primary, Icon.Download, getString(R.string.dl_overview_card, n, DownloadsCore.speedText(s.down)), null); downloadsBanner.view.visibility = View.VISIBLE }
                 else downloadsBanner.view.visibility = View.GONE
             }
         }
@@ -179,17 +180,11 @@ class MainActivity : MobileActivity() {
         val output = daemons.flatMap { d -> d.log.tail(if (service == null) 40 else 120).map { if (service == null) "[${d.spec.name}] $it" else it } }
             .joinToString("\n").ifEmpty { getString(R.string.home_no_activity) }
         val s = design.sheet(title)
-        s.body.addView(logBox(output), design.lp(top = Space.SM))
+        s.body.addView(design.logBox(output), design.lp(top = Space.SM))
         val r = design.row()
         r.addView(design.button(getString(R.string.common_copy), ButtonKind.Tonal, Icon.Copy) { design.copy(getString(R.string.logs), output, host = s.frame) })
         s.body.addView(r, design.lp(top = Space.MD))
         s.done(); s.show()
-    }
-
-    private fun logBox(output: String) = design.text(output, TypeStyle.BodySmall, p.onSurfaceVariant).apply {
-        typeface = Typeface.MONOSPACE; textSize = 11.5f; setTextIsSelectable(true)
-        background = design.shape(p.surfaceHighest, Shape.MD)
-        setPadding(design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD))
     }
 
     private fun serviceSheet(name: String) {
@@ -200,7 +195,7 @@ class MainActivity : MobileActivity() {
         if (d.restarts > 0) s.body.addView(design.text(resources.getQuantityString(R.plurals.home_restarted_since, d.restarts, d.restarts),
             TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(top = Space.MD))
         s.body.addView(design.text(getString(R.string.home_recent_output), TypeStyle.TitleSmall), design.lp(top = Space.LG, bottom = Space.SM))
-        s.body.addView(logBox(d.log.tail(60).joinToString("\n").ifEmpty { getString(R.string.home_no_output) }))
+        s.body.addView(design.logBox(d.log.tail(60).joinToString("\n").ifEmpty { getString(R.string.home_no_output) }))
         s.actions(getString(R.string.common_restart), ButtonKind.Tonal, getString(R.string.common_close)) {
             ServerService.supervisor?.daemons?.firstOrNull { it.spec.name == name }?.restart()
             design.snackbar(getString(R.string.home_restarting, serviceName(name)))
@@ -209,7 +204,38 @@ class MainActivity : MobileActivity() {
         s.show()
     }
 
+    /** What is left to do on a new phone, each step one tap away; gone once all is done or the user hides it. */
+    private fun drawSteps() {
+        if (cfg.stepsDone) { steps.removeAllViews(); return }
+        background({
+            val apps = Apps(this, Paths(this)); val have = apps.installed().map { it.id }.toSet()
+            listOf("jellyfin" in have, "aria2" in have || "qbittorrent" in have, MediaHost.engine(this).hasSource(), Storage.hasAccess(this),
+                getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+        }) { r ->
+            val done = r.getOrNull() ?: return@background
+            steps.removeAllViews()
+            if (done.all { it }) { cfg.stepsDone = true; return@background }
+            val g = design.group(steps, getString(R.string.steps_title), getString(R.string.steps_body))
+            val apps = { startActivity(Intent(this, AppsActivity::class.java)) }
+            val rows = listOf(
+                Triple(R.string.steps_jellyfin, R.string.steps_jellyfin_body, apps), Triple(R.string.steps_client, R.string.steps_client_body, apps),
+                Triple(R.string.steps_addon, R.string.steps_addon_body) { startActivity(Intent(this, AddonsActivity::class.java)) },
+                Triple(R.string.steps_files, R.string.steps_files_body) { Storage.requestAccess(this) },
+                Triple(R.string.steps_battery, R.string.settings_battery_action) {
+                    @android.annotation.SuppressLint("BatteryLife") // The server has to run with the screen off.
+                    val ask = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))
+                    runCatching { startActivity(ask) }.onFailure { design.snackbar(it.text()) }
+                },
+            )
+            rows.forEachIndexed { i, (title, body, go) ->
+                g.item(if (done[i]) design.listRow(Icon.Check, getString(title), null, Trailing.None).view else design.listRow(Icon.ChevronRight, getString(title), getString(body), Trailing.None) { go() }.view)
+            }
+            g.item(design.listRow(Icon.Close, getString(R.string.steps_hide), null, Trailing.None) { cfg.stepsDone = true; drawSteps() }.view)
+        }
+    }
+
     override fun onResumeUnlocked() {
+        drawSteps()
         ui.removeCallbacks(tick); ui.post(tick)
     }
 
@@ -241,7 +267,6 @@ class MainActivity : MobileActivity() {
         toggle.setTextIfChanged(if (ServerService.active) getString(R.string.home_stop_server) else getString(R.string.home_start_server))
         paintHero(ServerService.active)
 
-
         // Services: rebuild the rows only when the set of services changes.
         val names = daemons.map { it.spec.name }
         if (names != serviceRows.keys.toList()) {
@@ -270,19 +295,16 @@ class MainActivity : MobileActivity() {
         val first = heroOnline == null
         heroOnline = on
         val bg = if (on) p.primaryContainer else p.surfaceHigh
-        val ink = if (on) p.onPrimaryContainer else p.onSurface
         val soft = if (on) p.alpha(p.onPrimaryContainer, 0.8f) else p.onSurfaceVariant
-        fun apply(b: Int, i: Int, s: Int) {
+        fun apply(b: Int, s: Int) {
             heroBg.setColor(b)
-            heroTexts.forEach { it.setTextColor(i) }
             summary.setTextColor(s); phone.setTextColor(s)
-            heroIcons.forEach { it.color = s }
         }
-        if (first) apply(bg, ink, soft)
+        if (first) apply(bg, soft)
         else {
             val oldBg = if (!on) p.primaryContainer else p.surfaceHigh
             design.animateColor(oldBg, bg) { heroBg.setColor(it) }
-            apply(bg, ink, soft)
+            apply(bg, soft)
         }
         if (on) toggle.paint(p.onPrimaryContainer, p.primaryContainer) else toggle.paint(ButtonKind.Filled)
         toggle.icon = if (on) Icon.Stop else Icon.Power
@@ -342,13 +364,6 @@ class MainActivity : MobileActivity() {
         bps >= 1_000_000 -> String.format(uiLocale, "%.1f MB/s", bps / 1_000_000.0)
         bps >= 1_000 -> String.format(uiLocale, "%.0f KB/s", bps / 1_000.0)
         else -> "$bps B/s"
-    }
-
-    private fun stateOf(d: Supervisor.Daemon): Pair<String, Tone> = when (d.state) {
-        Supervisor.State.RUNNING -> getString(R.string.state_running) to Tone.Success
-        Supervisor.State.STARTING -> getString(R.string.state_starting) to Tone.Primary
-        Supervisor.State.STOPPED -> getString(R.string.state_stopped) to Tone.Neutral
-        Supervisor.State.BACKOFF -> getString(R.string.state_retrying) to Tone.Error
     }
 
     private val catalog by lazy { runCatching { Apps(this, Paths(this)).catalog }.getOrDefault(emptyList()) }

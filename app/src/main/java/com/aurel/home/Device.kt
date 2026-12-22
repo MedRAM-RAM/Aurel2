@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Build
-import android.os.SystemClock
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -19,10 +17,6 @@ class Device(ctx: Context) {
     val ramTotalMb: Long
     val storageFreeMb: Long
     val storageTotalMb: Long
-    val ips: List<String> = localIps()
-    val uptimeS = SystemClock.elapsedRealtime() / 1000
-    val model = "${Build.MANUFACTURER} ${Build.MODEL}"
-    val android = Build.VERSION.RELEASE
 
     init {
         val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -40,11 +34,13 @@ class Device(ctx: Context) {
     val hot get() = batteryTempC >= 45f
 
     companion object {
+        /** The addresses other devices at home reach this phone at: Wi-Fi and cable first, never mobile data or a VPN. */
         fun localIps(): List<String> = try {
             NetworkInterface.getNetworkInterfaces().toList()
-                .filter { it.isUp && !it.isLoopback }
+                .filter { i -> i.isUp && !i.isLoopback && !i.isPointToPoint && listOf("rmnet", "ccmni", "tun", "ppp", "pdp").none { i.name.startsWith(it) } }
+                .sortedBy { i -> listOf("wlan", "eth").none { i.name.startsWith(it) } }
                 .flatMap { it.inetAddresses.toList() }
-                .filterIsInstance<Inet4Address>()
+                .filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }
                 .mapNotNull { it.hostAddress }
         } catch (_: Exception) {
             emptyList()
