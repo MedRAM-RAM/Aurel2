@@ -521,7 +521,7 @@
     <string name="series_summary_all">%1$d of %2$d episodes</string>
     <string name="series_next_air">Next episode: %1$s</string>
     <string name="series_search_missing">Search for missing episodes</string>
-    <string name="series_search_missing_body">Looks now, then every 15 minutes until found</string>
+    <string name="series_search_missing_body">Looks now, then keeps looking on its own</string>
     <string name="series_nothing_missing">Nothing is missing</string>
     <string name="series_quality">Quality for this title</string>
     <string name="series_quality_follow">Follows the settings</string>

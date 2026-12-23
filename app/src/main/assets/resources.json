@@ -1,5 +1,5 @@
 {
-  "_about": "Typical memory and CPU use of each module, for the dashboard, the phone's app library and the README. Memory is what the module's processes keep resident; measured on an emulator at idle where possible (see docs/releases/v0.9.6-beta.md), otherwise from the projects' own guidance. cpu is low, medium or high: what to expect while the module is busy.",
+  "_about": "Typical memory and CPU use of each module, for the Apps screen and the README. Memory is what the module's processes keep resident; measured on an emulator at idle where possible, otherwise from the projects' own guidance. cpu is low, medium or high: what to expect while the module is busy.",
   "jellyfin": {
     "ram": "200–450 MB",
     "cpu": "high",

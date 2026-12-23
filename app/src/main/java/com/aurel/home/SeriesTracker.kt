@@ -19,7 +19,7 @@ class SeriesTracker(engine: MediaEngine, cfg: Config, stremio: Stremio, organize
     private fun JSONObject.episode() = SeriesCore.Episode(optInt("s"), optInt("e"), optString("t"), optLong("r", 0).takeIf { it > 0 })
     private fun JSONObject.key() = SeriesCore.key(optInt("s"), optInt("e"))
 
-    override fun checkDelay(t: JSONObject, now: Long) = SeriesCore.CHECK_MS
+    override fun checkDelay(t: JSONObject, now: Long) = SeriesCore.checkDelay(t.episodes().map { it.optLong("r") }, now)
 
     // --- what the library and the downloads hold ----------------------------------------------------
 
@@ -44,7 +44,7 @@ class SeriesTracker(engine: MediaEngine, cfg: Config, stremio: Stremio, organize
 
     // --- the episode list ---------------------------------------------------------------------------
 
-    /** Reads the episode list again and confirms the aired ones that are missing: the 30-minute step. */
+    /** Reads the episode list again and confirms the aired ones that are missing. */
     override fun refresh(id: String, now: Long) {
         val meta = stremio.meta("series", id, fresh = true) ?: throw java.io.IOException("No addon knows this show")
         val fresh = SeriesCore.fillDates(meta.videos.map { SeriesCore.Episode(it.season, it.episode, it.title, SeriesCore.parseReleased(it.released)) }.distinctBy { it.key })

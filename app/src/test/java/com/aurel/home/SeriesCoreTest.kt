@@ -159,6 +159,12 @@ class SeriesCoreTest {
         assertFalse(SeriesCore.upgradeWindow(ep(1, 1, null), now))
     }
 
+    @Test fun aShowWithNothingNearIsReadLessOften() {
+        assertEquals(SeriesCore.QUIET_CHECK_MS, SeriesCore.checkDelay(listOf(0L, now - 30 * SeriesCore.DAY, now + 5 * SeriesCore.DAY), now))
+        assertEquals(SeriesCore.CHECK_MS, SeriesCore.checkDelay(listOf(now - 30 * SeriesCore.DAY, now + SeriesCore.HOUR), now))
+        assertEquals(SeriesCore.CHECK_MS, SeriesCore.checkDelay(listOf(now - SeriesCore.DAY), now))
+    }
+
     // --- failed downloads ---------------------------------------------------------------------
 
     @Test fun adownloadFailsWhenItVanishesOrStalls() {

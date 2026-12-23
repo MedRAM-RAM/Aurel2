@@ -8,12 +8,13 @@ import java.time.ZoneOffset
  * for them, which release is acceptable and when a download counts as failed. Pure Kotlin, unit tested;
  * [SeriesTracker] keeps the state in series.json and does the network calls.
  *
- * The clock has two steps. Every [CHECK_MS] a series' episode list is read again; an episode that has
+ * The clock has two steps. Every [checkDelay] a series' episode list is read again; an episode that has
  * aired, is monitored and is not in the library becomes *wanted* ("confirmed"). From then on it is
  * searched every [SEARCH_MS] until an acceptable release is found.
  */
 object SeriesCore {
     const val CHECK_MS = 30 * 60_000L
+    const val QUIET_CHECK_MS = 6 * 3_600_000L
     const val SEARCH_MS = 15 * 60_000L
     const val UPGRADE_MS = 6 * 3_600_000L
     /** A season pack that was not found or not good enough is looked for again after this; episodes are searched meanwhile. */
@@ -169,6 +170,9 @@ object SeriesCore {
 
     /** Upgrades are only worth searching soon after an episode aired: that is when better releases appear. */
     fun upgradeWindow(e: Episode, now: Long) = e.released != null && now - e.released < 14 * DAY
+
+    /** How long an episode list stays good, given when its episodes came out: short around an episode's day, long for a show with nothing near. */
+    fun checkDelay(released: List<Long>, now: Long): Long = if (released.any { it > now - 2 * DAY && it < now + DAY }) CHECK_MS else QUIET_CHECK_MS
 
     // --- downloads that go wrong -------------------------------------------------------------------
 

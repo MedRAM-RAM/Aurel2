@@ -219,7 +219,6 @@ object Space {
     const val LG = 16
     const val XL = 20
     const val XXL = 24
-    const val XXXL = 32
     /** Screen side margin. */
     const val GUTTER = 16
 }
