@@ -909,4 +909,5 @@
     <string name="err_not_backup">This is not an Aurel backup</string>
     <string name="err_new_backup">This backup is from a newer Aurel</string>
     <string name="title_minutes">%1$s min</string>
+    <string name="series_reason_error">The torrent client reported an error</string>
 </resources>

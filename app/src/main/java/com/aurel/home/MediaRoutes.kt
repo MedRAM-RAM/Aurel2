@@ -173,7 +173,9 @@ internal class MediaRoutes(private val engine: MediaEngine) {
         val item = engine.library.find(type, id, name, year) ?: return JSONObject().put("present", false)
         val files = item.videos.entries.groupBy({ it.value }, { it.key }).map { (f, keys) ->
             val key = keys.first()
-            JSONObject().put("path", f.path).put("name", f.name).put("size", f.length()).put("quality", MediaNameCore.quality(f.name).label)
+            JSONObject().put("path", f.path).put("name", f.name).put("size", f.length())
+                // Files are filed under clean names: what they were is on record.
+                .put("quality", MediaNameCore.quality(f.name).label.ifEmpty { engine.organizer.quality(f)?.let(MediaNameCore.Quality::labelOf).orEmpty() })
                 .put("keys", jsonArray(keys)).put("season", key.substringBefore(':').toIntOrNull() ?: JSONObject.NULL).put("episode", key.substringAfter(':', "").toIntOrNull() ?: JSONObject.NULL)
                 .put("subs", jsonArray(LibraryIndex.subtitles(f).mapNotNull { OrganizerCore.subtitleInfo(it.name, f.name.substringBeforeLast('.')).lang }.distinct()))
         }

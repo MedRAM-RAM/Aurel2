@@ -39,6 +39,11 @@ object MediaNameCore {
             if (resolution >= 2160) "4K" else if (resolution > 0) "${resolution}p" else null,
             source, codec, if (hdr) "HDR" else null, if (proper) "PROPER" else null,
         ).joinToString(" ")
+
+        companion object {
+            /** The resolution a recorded [score] stands for; "" when the release didn't say. */
+            fun labelOf(score: Int) = when { score < 0 -> "CAM"; score >= 400 -> "4K"; score >= 300 -> "1080p"; score >= 200 -> "720p"; score < 150 -> "SD"; else -> "" }
+        }
     }
 
     data class Parsed(
