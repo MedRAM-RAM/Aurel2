@@ -168,6 +168,8 @@ class SeriesCoreTest {
         assertEquals("the client is down: nobody is to blame", SeriesCore.Verdict.OK, SeriesCore.verdict(now, now - 3 * h, now - 3 * h, false, false, 6 * h))
         assertEquals(SeriesCore.Verdict.OK, SeriesCore.verdict(now, now - 9 * h, now - 5 * h, true, true, 6 * h))
         assertEquals(SeriesCore.Verdict.STALLED, SeriesCore.verdict(now, now - 9 * h, now - 7 * h, true, true, 6 * h))
+        assertEquals("its client may still recover", SeriesCore.Verdict.OK, SeriesCore.verdict(now, now - h, now - 5 * 60_000, true, true, 6 * h, broken = true))
+        assertEquals(SeriesCore.Verdict.ERROR, SeriesCore.verdict(now, now - h, now - 11 * 60_000, true, true, 6 * h, broken = true))
     }
 
     // --- calendar ---------------------------------------------------------------------------

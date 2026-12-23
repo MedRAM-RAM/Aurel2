@@ -172,15 +172,16 @@ object SeriesCore {
 
     // --- downloads that go wrong -------------------------------------------------------------------
 
-    enum class Verdict { OK, MISSING, STALLED }
+    enum class Verdict { OK, MISSING, STALLED, ERROR }
 
     /**
      * Whether a download started by the tracker has failed: its torrent is gone from a client that is
-     * answering, or nothing has moved for [stallMs].
+     * answering, its client gave up on it ([broken], with a disk that is fine), or nothing has moved for [stallMs].
      */
-    fun verdict(now: Long, added: Long, progressAt: Long, torrentFound: Boolean, clientAnswering: Boolean, stallMs: Long): Verdict = when {
+    fun verdict(now: Long, added: Long, progressAt: Long, torrentFound: Boolean, clientAnswering: Boolean, stallMs: Long, broken: Boolean = false): Verdict = when {
         !clientAnswering -> Verdict.OK
         !torrentFound -> if (now - added > 10 * 60_000L) Verdict.MISSING else Verdict.OK
+        broken && now - progressAt > 10 * 60_000L -> Verdict.ERROR
         now - progressAt > stallMs -> Verdict.STALLED
         else -> Verdict.OK
     }

@@ -232,9 +232,10 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
                     // Written now and then only: it changes every tick while a download moves.
                     val moved = t != null && (t.progress > req.optDouble("lastProgress", -1.0) + 0.0005 || t.downSpeed > 0 || t.stallExempt || guard.holds(t))
                     if ((!answering || moved) && now - req.optLong("progressAt") > 60_000) { req.put("progressAt", now); if (t != null) req.put("lastProgress", t.progress) }
-                    val verdict = SeriesCore.verdict(now, req.optLong("added"), req.optLong("progressAt", req.optLong("added")), t != null, answering, cfg.seriesStallHours * SeriesCore.HOUR)
+                    val verdict = SeriesCore.verdict(now, req.optLong("added"), req.optLong("progressAt", req.optLong("added")), t != null, answering, cfg.seriesStallHours * SeriesCore.HOUR,
+                        broken = t?.state == "error" && diskFine())
                     // One the user picked is theirs to give up on: only a torrent that is gone from its client ends it.
-                    if (verdict == SeriesCore.Verdict.MISSING || (verdict == SeriesCore.Verdict.STALLED && req.optBoolean("auto"))) { fail(verdict.name.lowercase()); continue }
+                    if (verdict == SeriesCore.Verdict.MISSING || (verdict != SeriesCore.Verdict.OK && req.optBoolean("auto"))) { fail(verdict.name.lowercase()); continue }
                 }
                 if (t == null) {
                     // Finished, then taken out of the client by hand before it was filed: its files are found like any others.
@@ -256,6 +257,9 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         for ((req, t) in failed) giveUp(req, t, clients)
         return newlyComplete
     }
+
+    /** The download folder is there and has room: a torrent in error is then the torrent's fault. */
+    private fun diskFine() = mediaDirs().let { d -> listOf(d.downloadsShows, d.downloadsMovies).all { (it.isDirectory || it.mkdirs()) && guard.freeAt(it) > 1L shl 30 } }
 
     private fun tracker(type: String): Tracker = if (type == "series") series else movies
 
@@ -611,7 +615,7 @@ class MediaEngine(private val ctx: Context, private val paths: Paths, internal v
         private val SUBTITLE_WAITS = listOf(SeriesCore.HOUR, 6 * SeriesCore.HOUR, SeriesCore.DAY, 3 * SeriesCore.DAY, 7 * SeriesCore.DAY)
 
         fun reasonText(reason: String): Int = when (reason) {
-            "stalled" -> R.string.series_reason_stalled; "missing" -> R.string.series_reason_missing; "novideo" -> R.string.reason_novideo
+            "stalled" -> R.string.series_reason_stalled; "error" -> R.string.series_reason_error; "missing" -> R.string.series_reason_missing; "novideo" -> R.string.reason_novideo
             "sample" -> R.string.reason_sample; "lower" -> R.string.reason_lower; "duplicate" -> R.string.reason_duplicate; else -> R.string.series_reason_removed
         }
     }
