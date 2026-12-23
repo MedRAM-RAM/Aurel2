@@ -127,6 +127,7 @@ class MediaSettingsActivity : MobileActivity() {
         // Moving a file already takes its torrent away.
         if (cfg.organizeMethod == "link") torrents.switch(Icon.Trash, R.string.lib_remove_finished, R.string.lib_remove_finished_body, cfg.removeFinished) { cfg.removeFinished = it }
         val more = design.group(content)
+        (more.layoutParams as LinearLayout.LayoutParams).topMargin = design.dp(Space.SM)
         more.switch(Icon.Bell, R.string.lib_notices, R.string.lib_notices_body, cfg.mediaNotices) { cfg.mediaNotices = it }
     }
 

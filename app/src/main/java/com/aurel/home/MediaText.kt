@@ -16,7 +16,7 @@ fun Context.openTitle(type: String, id: String, name: String, year: Int = 0, pos
 fun Context.openTitle(o: JSONObject, id: String = o.optString("id")) = openTitle(o.optString("type"), id, o.optString("name"), o.optInt("year", 0), o.optString("poster"))
 
 /** Air and release dates are days in UTC: shown as that day everywhere. */
-fun utcDay(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+fun Context.utcDay(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, resources.configuration.locales[0]).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
 
 fun episodeCode(season: Int, episode: Int) = "S%02dE%02d".format(java.util.Locale.ROOT, season, episode)
 
