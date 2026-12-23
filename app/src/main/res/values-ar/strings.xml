@@ -114,7 +114,7 @@
     <string name="lock_use_pin">استخدام رمز PIN</string>
 
     <string name="settings_language">اللغة</string>
-    <string name="settings_language_body">لغة التطبيق. الإنجليزية افتراضية والعربية متاحة.</string>
+    <string name="settings_language_body">للتطبيق وإشعاراته</string>
     <string name="settings_language_follows">«الافتراضي للنظام» يتبع لغة الهاتف (%1$s).</string>
     <string name="settings_language_system">الافتراضي للنظام</string>
     <string name="settings_language_english">English</string>
@@ -210,7 +210,7 @@
     <string name="discover_movie">فيلم</string>
     <string name="discover_show">مسلسل</string>
     <string name="discover_searching">جارٍ البحث…</string>
-    <string name="discover_failed">تعذّر البحث</string>
+    <string name="discover_failed">تعذّر التحميل</string>
     <string name="discover_nothing">لا نتائج لـ «%1$s»</string>
     <string name="discover_nothing_body">جرّب كتابة أخرى أو العنوان الأصلي.</string>
     <string name="discover_no_catalog">لا توجد إضافة تبحث</string>
@@ -243,7 +243,7 @@
     <string name="lib_organize_now">نظّم الآن</string>
     <string name="lib_server_off">الخادم متوقف</string>
     <string name="lib_server_off_body">شغّله للتنزيل والتنظيم.</string>
-    <string name="lib_counts">%1$d أفلام · %2$d مسلسلات · %3$s متاحة</string>
+    <string name="lib_counts">الأفلام: %1$d · المسلسلات: %2$d · المتاح %3$s</string>
     <string name="lib_no_client">ثبّت qBittorrent أو aria2 من التطبيقات للتنزيل من اكتشف.</string>
     <string name="lib_no_jellyfin">ثبّت Jellyfin من التطبيقات لمشاهدة المكتبة: مكتبتا الأفلام والمسلسلات جاهزتان.</string>
     <string name="lib_client_down">%1$s لا يستجيب. شغّل الخادم أو راجع سجله.</string>
@@ -394,7 +394,7 @@
     <string name="discover_all_genres">الكل</string>
     <string name="discover_more">عرض المزيد</string>
     <string name="discover_empty_catalog">لا شيء في هذه القائمة</string>
-    <string name="lib_counts_short">%1$d أفلام · %2$d مسلسلات</string>
+    <string name="lib_counts_short">الأفلام: %1$d · المسلسلات: %2$d</string>
     <string name="lib_empty">مكتبتك فارغة</string>
     <string name="lib_empty_body">الأفلام والمسلسلات التي تضيفها تظهر هنا.</string>
     <string name="lib_go_discover">ابحث في اكتشف</string>
@@ -522,7 +522,7 @@
 
     <!-- Monitored series -->
     <string name="series_tab">المتابَعة</string>
-    <string name="series_monitor">مراقبة هذا المسلسل</string>
+    <string name="series_monitor">متابعة هذا المسلسل</string>
     <string name="series_monitored">متابَع</string>
     <string name="series_monitor_title">متابعة %1$s</string>
     <string name="series_monitor_ask">أي الحلقات تريد أن يجلبها Aurel تلقائيًا؟</string>
@@ -574,22 +574,22 @@
     <string name="series_last_error">فشل آخر بحث</string>
     <string name="series_last_grabbed">عُثر على إصدار</string>
     <string name="series_last_busy">قيد التحميل أصلًا</string>
-    <string name="series_empty">لا شيء مُراقَب</string>
-    <string name="series_empty_body">افتح فيلماً أو مسلسلاً في «اكتشف» واضغط «مراقبة»، فيبحث Aurel عنه وينزّله تلقائياً.</string>
+    <string name="series_empty">لا شيء متابَع</string>
+    <string name="series_empty_body">افتح فيلماً أو مسلسلاً في «اكتشف» واضغط «متابعة»، فيبحث Aurel عنه وينزّله تلقائياً.</string>
     <string name="series_server_off">تعمل المتابعة والخادم يعمل. شغّله من النظرة العامة.</string>
     <string name="series_chip_calendar">التقويم</string>
     <string name="series_chip_wanted">المطلوب</string>
     <string name="series_chip_history">السجل</string>
     <string name="series_chip_import">استيراد</string>
-    <string name="series_title">المُراقَب</string>
+    <string name="series_title">المتابَعة</string>
     <string name="series_counts">%1$d متابَع · %2$d ناقصة</string>
     <string name="series_card_have">%1$d/%2$d</string>
     <string name="series_cal_empty">لا إصدارات حديثة أو قريبة</string>
-    <string name="series_cal_empty_body">تظهر هنا الأفلام والحلقات المُراقَبة: أسبوع مضى وشهران قادمان.</string>
+    <string name="series_cal_empty_body">تظهر هنا الأفلام والحلقات المتابَعة: أسبوع مضى وشهران قادمان.</string>
     <string name="series_today">اليوم</string>
     <string name="series_tomorrow">غدًا</string>
     <string name="series_wanted_empty">لا شيء ناقص</string>
-    <string name="series_wanted_empty_body">كل ما صدر مما تراقبه موجود في المكتبة أو في الطريق إليها.</string>
+    <string name="series_wanted_empty_body">كل ما صدر مما تتابعه موجود في المكتبة أو في الطريق إليها.</string>
     <string name="series_wanted_auto_off">البحث التلقائي متوقف.</string>
     <string name="series_wanted_all">ابحث عن الكل</string>
     <string name="series_wanted_upgrade">ترقية</string>
@@ -608,8 +608,8 @@
     <string name="series_import_catalog">من قائمة في إضافة</string>
     <string name="series_import_catalog_body">قائمة شائعة أو رائجة أو قائمة مشاهدة</string>
     <string name="series_import_none">لا شيء للاستيراد</string>
-    <string name="series_import_none_body">كل ما في مكتبتك مُراقَب بالفعل.</string>
-    <string name="series_import_mode">أي الحلقات تُراقَب؟</string>
+    <string name="series_import_none_body">كل ما في مكتبتك متابَع بالفعل.</string>
+    <string name="series_import_mode">أي الحلقات تُتابَع؟</string>
     <string name="series_import_pick">اختر قائمة</string>
     <string name="series_import_no_catalogs">لا توجد إضافة تقدّم قوائم. أضف واحدة من «الإضافات».</string>
     <string name="series_import_follow">متابعة هذه القائمة</string>
@@ -631,7 +631,7 @@
     <string name="series_set_stall_body">يُحظر إصداره ويُجرَّب الإصدار التالي</string>
     <string name="series_hours">%1$d س</string>
     <string name="series_set_packs">حزمة الموسم أولًا</string>
-    <string name="series_set_packs_body">عندما يكون موسم كامل ناقصًا يُبحث عنه كتحميل واحد. لا يُؤخذ إلا إن طابق حجمه حدّك وكان مصادره كافية، وإلا تُحمَّل الحلقات واحدة واحدة.</string>
+    <string name="series_set_packs_body">عند نقص موسم كامل يُنزَّل دفعة واحدة إن كان حجمه وعدد ناشريه مناسبين</string>
     <string name="series_set_pack_seeders">أقل عدد مصادر لحزمة الموسم</string>
     <string name="series_set_pack_seeders_body">إن كانت أقل تُحمَّل الحلقات واحدة واحدة</string>
     <string name="update_auto">تنزيل التحديثات تلقائيًا</string>
@@ -701,7 +701,7 @@
     <string name="trakt_access_off">متوقف</string>
     <string name="backup_title">النسخ الاحتياطي</string>
     <string name="backup_save">احفظ الإعدادات في ملف</string>
-    <string name="backup_save_body">الإعدادات والإضافات وما تراقبه. لا تُحفظ كلمات المرور ولا تسجيلات الدخول، لكن عنوان الإضافة قد يحوي مفتاحاً خاصاً بك: احتفظ بالملف لنفسك.</string>
+    <string name="backup_save_body">الإعدادات والإضافات وما تتابعه. لا تُحفظ كلمات المرور ولا تسجيلات الدخول، لكن عنوان الإضافة قد يحوي مفتاحاً خاصاً بك: احتفظ بالملف لنفسك.</string>
     <string name="backup_restore">استعد من ملف</string>
     <string name="backup_restore_body">استعادة محتوى النسخة الاحتياطية</string>
     <string name="backup_saved">حُفظت النسخة الاحتياطية</string>
@@ -773,7 +773,7 @@
     <string name="import_once">إضافة عناوينها الآن</string>
     <string name="import_once_body">أول %1$d عنوان من القائمة</string>
     <string name="import_queued">جارٍ إضافة %1$d عنوان. يستغرق ذلك لحظات.</string>
-    <string name="import_unfollow_body">تبقى العناوين التي أضافتها مُراقَبة.</string>
+    <string name="import_unfollow_body">تبقى العناوين التي أضافتها متابَعة.</string>
     <string name="lib_search">البحث في المكتبة</string>
     <string name="lib_search_none">جرّب جزءاً أقصر من الاسم.</string>
     <string name="lib_sort_added">الأحدث في المكتبة</string>
@@ -781,8 +781,8 @@
     <string name="lib_waiting_none_body">تظهر هنا الملفات التي لا يتعرّف عليها Aurel.</string>
     <string name="movie_import_library">الأفلام من مكتبتك</string>
     <string name="movie_import_library_body">البحث عن نسخ أفضل للأفلام التي لديك</string>
-    <string name="movie_monitor">مراقبة</string>
-    <string name="movie_monitor_body">المراقبة تبحث عن الفيلم تلقائياً حتى تتوفر نسخة جيدة، ثم ترقّيها لاحقاً.</string>
+    <string name="movie_monitor">متابعة</string>
+    <string name="movie_monitor_body">المتابعة تبحث عن الفيلم تلقائياً حتى تتوفر نسخة جيدة، ثم ترقّيها لاحقاً.</string>
     <string name="movie_search_body">يبحث الآن، ثم يواصل البحث تلقائياً</string>
     <string name="movie_st_unreleased">لم يصدر بعد</string>
     <string name="pick_title">البحث عن العنوان الصحيح</string>
@@ -790,7 +790,7 @@
     <string name="series_last_nospace">لا توجد مساحة كافية</string>
     <string name="series_last_offline">تعذّر الوصول إلى الإضافات</string>
     <string name="series_quality_own">خاصة به</string>
-    <string name="series_set_body">للأفلام والمسلسلات التي تراقبها.</string>
+    <string name="series_set_body">للأفلام والمسلسلات التي تتابعها.</string>
     <string name="set_quality">الجودة والبحث</string>
     <string name="set_quality_body">الدقة والحجم والترميز والكلمات والبحث التلقائي</string>
     <string name="set_library">المكتبة والمجلدات</string>
@@ -937,8 +937,9 @@
     <string name="err_not_addon">هذه ليست إضافة Stremio</string>
     <string name="err_link_unknown">لم يعد العنوان معروفاً: أضفه من جديد</string>
     <string name="err_pick_file">اختر ملفاً واحداً على الأقل</string>
-    <string name="err_no_imdb">يمكن مراقبة العناوين التي لها معرّف IMDb فقط</string>
+    <string name="err_no_imdb">يمكن متابعة العناوين التي لها معرّف IMDb فقط</string>
     <string name="err_in_library">%1$s موجود في المكتبة بالفعل</string>
     <string name="err_not_backup">هذا ليس نسخة احتياطية من Aurel</string>
     <string name="err_new_backup">هذه النسخة الاحتياطية من إصدار أحدث من Aurel</string>
+    <string name="title_minutes">%1$s دقيقة</string>
 </resources>

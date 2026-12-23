@@ -45,7 +45,7 @@ class TitleActivity : MobileActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         type = intent.getStringExtra("type").orEmpty(); id = intent.getStringExtra("id").orEmpty()
-        name = intent.getStringExtra("name").orEmpty(); year = intent.getIntExtra("year", 0); poster = intent.getStringExtra("poster").orEmpty()
+        name = intent.getStringExtra("name").orEmpty(); year = intent.getIntExtra("year", 0); poster = intent.getStringExtra("poster").orEmpty().ifEmpty { if (known) LibraryIndex.poster(id) else "" }
         season = savedInstanceState?.getInt("season", -1) ?: -1
         val page = design.page(null, name, back = true)
         head = design.column(); page.addView(head)
@@ -90,10 +90,10 @@ class TitleActivity : MobileActivity() {
         top.addView(design.poster(poster.ifEmpty { null }, 110, 165), design.lp(design.dp(110), design.dp(165), end = Space.LG))
         val words = design.column()
         words.addView(design.text(name, TypeStyle.TitleLarge))
-        val line = listOfNotNull(getString(if (series) R.string.discover_show else R.string.discover_movie), year.takeIf { it > 0 }?.toString(), m.words("runtime")) + m.strings("genres").take(3)
+        val line = listOfNotNull(getString(if (series) R.string.discover_show else R.string.discover_movie), year.takeIf { it > 0 }?.toString(), m.words("runtime")?.let { r -> Regex("(\\d+) ?min\\w*\\.?").matchEntire(r)?.let { getString(R.string.title_minutes, it.groupValues[1]) } ?: r }) + m.strings("genres").take(3)
         words.addView(design.text(line.joinToString(" · "), TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(top = Space.XS))
         m.words("rating")?.let { words.addView(design.text("★ $it", TypeStyle.TitleSmall, p.primary), design.lp(top = Space.XS)) }
-        m.words("released")?.let { words.addView(design.text(getString(R.string.title_released, SeriesCore.parseReleased(it)?.let(::utcDay) ?: it), TypeStyle.BodySmall, p.onSurfaceVariant), design.lp(top = Space.XS)) }
+        m.words("released")?.let { words.addView(design.text(getString(R.string.title_released, SeriesCore.parseReleased(it)?.let { d -> utcDay(d) } ?: it), TypeStyle.BodySmall, p.onSurfaceVariant), design.lp(top = Space.XS)) }
         top.addView(words, design.lp(0, -2, 1f))
         head.addView(top)
         m.words("description")?.let { head.addView(design.text(it, TypeStyle.BodyMedium, p.onSurfaceVariant), design.lp(top = Space.LG)) }

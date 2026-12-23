@@ -127,7 +127,7 @@ class OrganizerActivity : MobileActivity() {
     private fun runRow(r: JSONObject): LinearLayout {
         val items = r.optJSONArray("items") ?: JSONArray()
         val names = (0 until minOf(items.length(), 3)).joinToString(" · ") { items.getJSONObject(it).optString("dest").substringAfterLast('/') } + if (items.length() > 3) " …" else ""
-        val row = design.listRow(Icon.Clock, getString(R.string.lib_run_title, r.optInt("count"), DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(r.optLong("at")))), names, Trailing.None)
+        val row = design.listRow(Icon.Clock, getString(R.string.lib_run_title, r.optInt("count"), DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, resources.configuration.locales[0]).format(Date(r.optLong("at")))), names, Trailing.None)
         if (r.optBoolean("undone")) row.value.apply { text = getString(R.string.lib_undone); visibility = android.view.View.VISIBLE }
         else row.end.addView(design.button(getString(R.string.lib_undo), ButtonKind.Text, Icon.Undo, compact = true) {
             design.confirm(getString(R.string.lib_undo_title), getString(R.string.lib_undo_body), getString(R.string.lib_undo)) {

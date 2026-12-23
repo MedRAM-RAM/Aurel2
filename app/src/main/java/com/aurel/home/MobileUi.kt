@@ -259,7 +259,8 @@ class MobileUi(val activity: Activity) {
     @Suppress("DEPRECATION")
     fun applyWindow(window: Window = activity.window, navColor: Int = Color.TRANSPARENT) {
         val light = !p.dark
-        window.decorView // installs the decor, which the insets controller needs
+        // Installs the decor, which the insets controller needs. A line with any Arabic in it reads from the right, even if it starts with a Latin name.
+        window.decorView.textDirection = View.TEXT_DIRECTION_ANY_RTL
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.setSystemBarsAppearance(
@@ -591,7 +592,7 @@ class MobileUi(val activity: Activity) {
             InsetDrawable(seg(if (on) p.secondaryContainer else Color.TRANSPARENT), 0, dp(4), 0, dp(4)),
             InsetDrawable(seg(Color.WHITE), 0, dp(4), 0, dp(4)))
         t.setTextColor(fg)
-        t.setCompoundDrawablesRelative(if (on) IconDrawable(Icon.Check, fg, dp(18)).apply { setBounds(0, 0, dp(18), dp(18)) } else null, null, null, null)
+        t.setCompoundDrawablesRelative(if (on && n < 4) IconDrawable(Icon.Check, fg, dp(18)).apply { setBounds(0, 0, dp(18), dp(18)) } else null, null, null, null)
         t.setTag(R.id.checked_state, on)
     }
 
