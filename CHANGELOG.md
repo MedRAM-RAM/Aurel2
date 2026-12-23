@@ -3,6 +3,12 @@
 
 What changed in each Aurel release, newest first. Releases: https://github.com/MedRAM-RAM/Aurel2/releases
 
+## 1.11.0
+
+Movies are monitored like shows, so Aurel now covers what Radarr did as well as Sonarr. Addons are asked in
+parallel, settings are grouped by subject, titles can be fixed or deleted from their page, and the backup
+holds the addons and the monitored list.
+
 ## 1.10.0
 
 Local Watch later search, Android link sharing, Arabic speed limits and improved backup restore.

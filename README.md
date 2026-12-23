@@ -12,8 +12,8 @@ file it in the library under the right name. Everything is controlled from the a
 
 ## What it does
 
-The bar at the bottom has Overview, Discover, Library, Downloads and Settings. Settings holds the
-organizer, the Stremio/Nuvio addons, the apps (modules) and the language (English or Arabic).
+The bar at the bottom has Overview, Discover, Library, Downloads and Settings. Settings holds
+quality, folders, downloads and subtitles, the Stremio/Nuvio addons, the apps and the language (English or Arabic).
 
 - **Discover**: search saved titles in Watch later locally by name or year. Search movies and shows through the Stremio addons you add (Cinemeta and
   OpenSubtitles v3 come pre-installed). Streams from every addon are ranked by resolution, size
@@ -27,10 +27,11 @@ organizer, the Stremio/Nuvio addons, the apps (modules) and the language (Englis
   quality upgrades (the replaced file is kept for 7 days), samples skipped, extras and subtitles kept
   with their video, discs "CD1/CD2" joined as "- part1/- part2", a preview of every run and undo. Release names
   are read like Sonarr and GuessIt do (anime, daily shows, multi-episode files, languages, editions). Files it cannot name wait for you.
-- **Library**: your movies and shows as posters; tap one for its page. The **Monitored** tab is the Sonarr part: tap Monitor on a
-  show and Aurel reads its episode list every 30 minutes, searches wanted episodes every 15 until a release fits your settings,
-  downloads and files them, upgrades below a cutoff, blocklists releases that stall, and keeps a calendar, a wanted list, a
-  history and import lists.
+- **Library**: your movies and shows as posters. A title's page plays it, finds subtitles, fixes a wrong match or deletes it.
+- **Monitored**: what Sonarr and Radarr do. Tap Monitor on a movie or a show, or import a whole library or a list from an addon.
+  Aurel searches your addons when something comes out, again and again until a release fits your settings (resolution, size, codec,
+  HDR, words, seeders), downloads and files it, upgrades it up to the quality you chose, and blocks releases that stall or fail and
+  takes the next one. With a calendar, a wanted list, a history and quality settings per title.
 - **Subtitles**: fetched in your languages from your subtitle addons after each import.
 - **Stremio library addon**: `http://<phone>:7070/<key>/manifest.json` puts the library in Stremio on
   any device at home, with seeking and its subtitles. Off by default.

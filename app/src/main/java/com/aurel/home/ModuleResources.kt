@@ -5,11 +5,6 @@ import org.json.JSONObject
 
 /** Typical memory and CPU use of a module, from assets/resources.json. */
 data class ModuleResources(val ram: String, val cpu: String, val note: String) {
-    /** "Memory 150–200 MB · CPU low": one line for cards. */
-    val summary get() = "Memory $ram · CPU $cpu"
-
-    fun json(): JSONObject = JSONObject().put("ram", ram).put("cpu", cpu).put("note", note)
-
     companion object {
         @Volatile private var cache: Map<String, ModuleResources>? = null
 
